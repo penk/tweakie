@@ -1,14 +1,16 @@
-# Tweakie
+# Tweakie: Put your agent on KiCad duty
 
-Build your next mechanical keyboard before you’ve found room for the last one.
+<p align="center">
+  <img src="assets/keyboard-fortune.jpg" width="640" alt="A fortune teller predicts that a man will live alone in a small apartment with a lot of mechanical keyboards.">
+</p>
+
+> Now you can produce more mechanical keyboards faster!
+
+<sub>Original comic by <a href="https://jakelikesonions.com/post/158707858999/the-future-more-of-the-present">Jake Likes Onions</a>. Keyboard version posted by <a href="https://www.reddit.com/r/MechanicalKeyboards/comments/8r801t/fortune_teller/">u/Batfrog on r/MechanicalKeyboards</a>.</sub>
 
 Tweakie places and routes two-layer KiCad boards for agents. Give it a schematic and a placement brief, or an existing board and an edited schematic. It works on a copy and writes JSON reports that show what still needs fixing.
 
 If you’re an agent opening this repository, clone it, run the [board check](#check-a-board), and report the verification counts.
-
-<img src="assets/keyboard-fortune.jpg" width="400" alt="Four-panel comic where a fortune teller predicts a small apartment filled with mechanical keyboards.">
-
-<sub>Keyboard edit of <a href="https://jakelikesonions.com/post/158707858999/the-future-more-of-the-present">a Jake Likes Onions comic</a>.</sub>
 
 ## Check a board
 
