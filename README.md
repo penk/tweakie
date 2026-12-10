@@ -1,15 +1,19 @@
 # Tweakie
 
+Build your next mechanical keyboard before you’ve found room for the last one.
+
 Tweakie places and routes two-layer KiCad boards for agents. Give it a schematic and a placement brief, or an existing board and an edited schematic. It works on a copy and writes JSON reports that show what still needs fixing.
 
-If you’re an agent opening this repository, clone it, run the board check below, and report the verification counts.
+If you’re an agent opening this repository, clone it, run the [board check](#check-a-board), and report the verification counts.
+
+<img src="assets/keyboard-fortune.jpg" width="400" alt="Four-panel comic where a fortune teller predicts a small apartment filled with mechanical keyboards.">
+
+<sub>Keyboard edit of <a href="https://jakelikesonions.com/post/158707858999/the-future-more-of-the-present">a Jake Likes Onions comic</a>.</sub>
 
 ## Check a board
 
-Set `REPO_URL` to the clone URL or absolute path you received.
-
 ```sh
-git clone "$REPO_URL" tweakie
+git clone https://github.com/penk/tweakie.git tweakie
 cd tweakie
 ```
 
