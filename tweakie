@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+python=${KICAD_PYTHON:-"$root/.venv-kicad/bin/python"}
+if [ ! -x "$python" ]; then
+    printf '%s\n' '{"status":"error","detail":"Set KICAD_PYTHON to the executable in a matching KiCad venv or create .venv-kicad as described in README.md."}'
+    exit 1
+fi
+
+export PYTHONPATH="$root/src${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONDONTWRITEBYTECODE=1
+exec "$python" -m tweakie.cli "$@"

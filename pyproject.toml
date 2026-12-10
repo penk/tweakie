@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tweakie"
+version = "0.8.6"
+description = "Headless PCB placement, routing and verification for agents using KiCad"
+readme = "README.md"
+requires-python = ">=3.9"
+
+[project.optional-dependencies]
+keyboard = [
+    "kbplacer[schematic]==0.19; python_version >= '3.10'",
+    "kicad-skip==0.2.5; python_version >= '3.10'",
+    "sexpdata==1.0.2; python_version >= '3.10'",
+]
+
+[project.scripts]
+tweakie = "tweakie.cli:main"
+
+[tool.setuptools]
+packages = ["tweakie"]
+package-dir = {"" = "src"}
+
+[tool.setuptools.package-data]
+tweakie = ["NativeRouter.java", "brief.schema.json", "eco.schema.json"]
+
+[tool.setuptools.data-files]
+"share/tweakie/skills/tweakie" = ["skills/tweakie/SKILL.md"]
+"share/tweakie/examples" = ["tests/fixtures/matrix/brief.json"]
+"share/tweakie/examples/eco" = ["tests/fixtures/eco/*.json"]
+"share/tweakie/examples/eco/base" = ["tests/fixtures/eco/base/monitor.kicad_pro", "tests/fixtures/eco/base/monitor.kicad_sch"]
+"share/tweakie/examples/eco/added-service-header" = ["tests/fixtures/eco/added-service-header/monitor.kicad_pro", "tests/fixtures/eco/added-service-header/monitor.kicad_sch"]
+"share/tweakie/examples/eco/split-existing-net" = ["tests/fixtures/eco/split-existing-net/monitor.kicad_pro", "tests/fixtures/eco/split-existing-net/monitor.kicad_sch"]
+"share/tweakie/examples/repair" = ["tests/fixtures/repair/brief.json", "tests/fixtures/repair/changes.json"]
+"share/tweakie/examples/repair/original" = ["tests/fixtures/repair/original/monitor.kicad_pcb", "tests/fixtures/repair/original/monitor.kicad_sch", "tests/fixtures/repair/original/monitor.kicad_pro", "tests/fixtures/repair/original/fp-lib-table"]
+"share/tweakie/examples/repair/original/RepairFixture.pretty" = ["tests/fixtures/repair/original/RepairFixture.pretty/*.kicad_mod"]
+"share/tweakie/examples/repair/edited" = ["tests/fixtures/repair/edited/monitor.kicad_sch", "tests/fixtures/repair/edited/monitor.kicad_pro", "tests/fixtures/repair/edited/fp-lib-table"]
+"share/tweakie/examples/repair/edited/RepairFixture.pretty" = ["tests/fixtures/repair/edited/RepairFixture.pretty/*.kicad_mod"]
+"share/tweakie" = ["NOTICE.keyboard.md"]

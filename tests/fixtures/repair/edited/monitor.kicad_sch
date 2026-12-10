@@ -1,0 +1,230 @@
+(kicad_sch
+	(version 20231120)
+	(generator "eeschema")
+	(generator_version "8.0")
+	(uuid "7dfcd77a-444d-516a-bbad-96511c6088c2")
+	(paper "A4")
+	(lib_symbols
+		(symbol "Connector_Generic:Conn_01x02"
+			(pin_names
+				(offset 1.016) hide)
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(property "Reference" "J"
+				(at 0 2.54 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Value" "Conn_01x02"
+				(at 0 -5.08 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Footprint" ""
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "Datasheet" "~"
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "Description" "Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)"
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "ki_keywords" "connector"
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "ki_fp_filters" "Connector*:*_1x??_*"
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(symbol "Conn_01x02_1_1"
+				(rectangle
+					(start -1.27 -2.413)
+					(end 0 -2.667)
+					(stroke
+						(width 0.1524)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(rectangle
+					(start -1.27 0.127)
+					(end 0 -0.127)
+					(stroke
+						(width 0.1524)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(rectangle
+					(start -1.27 1.27)
+					(end 1.27 -3.81)
+					(stroke
+						(width 0.254)
+						(type default)
+					)
+					(fill
+						(type background)
+					)
+				)
+				(pin passive line
+					(at -5.08 0 0)
+					(length 3.81)
+					(name "Pin_1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at -5.08 -2.54 0)
+					(length 3.81)
+					(name "Pin_2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+		)
+	)
+	(wire (pts (xy 50.80 50.80) (xy 60.96 50.80))
+		(stroke (width 0) (type default)) (uuid "2b44ab2a-1730-56e6-8d36-c61cc6e1e591"))
+	(label "SENSE" (at 50.80 50.80 0)
+		(effects (font (size 1.27 1.27)) (justify left bottom))
+		(uuid "b91244c8-cc82-5abd-bea3-91a71226d6a6"))
+	(wire (pts (xy 50.80 53.34) (xy 60.96 53.34))
+		(stroke (width 0) (type default)) (uuid "454b3418-3176-5020-8759-a7f48e7d823e"))
+	(label "GND" (at 50.80 53.34 0)
+		(effects (font (size 1.27 1.27)) (justify left bottom))
+		(uuid "a03cfe95-bd57-5dc5-a0bc-5128a55458ca"))
+	(symbol
+		(lib_id "Connector_Generic:Conn_01x02")
+		(at 66.04 50.80 0)
+		(unit 1)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "e1bbe307-bf4e-54f0-9f81-49b2834adba5")
+		(property "Reference" "J1" (at 66.04 45.72 0) (effects (font (size 1.27 1.27))))
+		(property "Value" "Conn_01x02" (at 66.04 48.26 0) (effects (font (size 1.27 1.27))))
+		(property "Footprint" "RepairFixture:ServiceHeader_Vertical" (at 66.04 50.80 0) (effects (font (size 1.27 1.27)) (hide yes)))
+		(property "Datasheet" "~" (at 66.04 50.80 0) (effects (font (size 1.27 1.27)) (hide yes)))
+		(property "Description" "Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)" (at 66.04 50.80 0) (effects (font (size 1.27 1.27)) (hide yes)))
+		(pin "1" (uuid "c6879635-055d-5c92-8038-14d08e478683"))
+		(pin "2" (uuid "454ffb01-a1e7-5605-9f3f-e9a2a4928ba4"))
+		(instances (project "monitor" (path "/7dfcd77a-444d-516a-bbad-96511c6088c2" (reference "J1") (unit 1))))
+	)
+	(wire (pts (xy 91.44 50.80) (xy 101.60 50.80))
+		(stroke (width 0) (type default)) (uuid "6c69d3a2-e02f-5bec-af1b-b29b18c8c7d1"))
+	(label "RETURN_SENSE" (at 91.44 50.80 0)
+		(effects (font (size 1.27 1.27)) (justify left bottom))
+		(uuid "7776d32b-ce16-5021-9a10-cc7005e0df6a"))
+	(wire (pts (xy 91.44 53.34) (xy 101.60 53.34))
+		(stroke (width 0) (type default)) (uuid "ceb36637-90b5-520b-9d63-ed69417c8737"))
+	(label "GND" (at 91.44 53.34 0)
+		(effects (font (size 1.27 1.27)) (justify left bottom))
+		(uuid "a497a8a6-5895-54fe-9bd5-9afb81a3c782"))
+	(symbol
+		(lib_id "Connector_Generic:Conn_01x02")
+		(at 106.68 50.80 0)
+		(unit 1)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "4358653d-b920-4e29-a035-9c2c06cad784")
+		(property "Reference" "J2" (at 106.68 45.72 0) (effects (font (size 1.27 1.27))))
+		(property "Value" "Conn_01x02" (at 106.68 48.26 0) (effects (font (size 1.27 1.27))))
+		(property "Footprint" "RepairFixture:ServiceHeader_Horizontal" (at 106.68 50.80 0) (effects (font (size 1.27 1.27)) (hide yes)))
+		(property "Datasheet" "~" (at 106.68 50.80 0) (effects (font (size 1.27 1.27)) (hide yes)))
+		(property "Description" "Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)" (at 106.68 50.80 0) (effects (font (size 1.27 1.27)) (hide yes)))
+		(pin "1" (uuid "09ef0491-ffb7-5449-a49d-2898f7d1f49d"))
+		(pin "2" (uuid "76a16941-5d53-5108-8b55-6e3d440c0cca"))
+		(instances (project "monitor" (path "/7dfcd77a-444d-516a-bbad-96511c6088c2" (reference "J2") (unit 1))))
+	)
+	(wire (pts (xy 50.80 76.20) (xy 60.96 76.20))
+		(stroke (width 0) (type default)) (uuid "bfa1f892-99f3-5338-b529-f82522bafcc8"))
+	(label "RETURN_SENSE" (at 50.80 76.20 0)
+		(effects (font (size 1.27 1.27)) (justify left bottom))
+		(uuid "9fbed6c1-833a-5418-921c-b8745f2c47f7"))
+	(wire (pts (xy 50.80 78.74) (xy 60.96 78.74))
+		(stroke (width 0) (type default)) (uuid "f7b82942-5bb4-5b74-9544-7a9a469909ae"))
+	(label "GND" (at 50.80 78.74 0)
+		(effects (font (size 1.27 1.27)) (justify left bottom))
+		(uuid "aa9d2b26-1640-5826-9e78-98dac1828012"))
+	(symbol
+		(lib_id "Connector_Generic:Conn_01x02")
+		(at 66.04 76.20 0)
+		(unit 1)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "4637c49f-c916-52bc-8c45-a7ecb0fde348")
+		(property "Reference" "J3" (at 66.04 71.12 0) (effects (font (size 1.27 1.27))))
+		(property "Value" "Conn_01x02" (at 66.04 73.66 0) (effects (font (size 1.27 1.27))))
+		(property "Footprint" "RepairFixture:ServiceHeader_Vertical" (at 66.04 76.20 0) (effects (font (size 1.27 1.27)) (hide yes)))
+		(property "Datasheet" "~" (at 66.04 76.20 0) (effects (font (size 1.27 1.27)) (hide yes)))
+		(property "Description" "Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)" (at 66.04 76.20 0) (effects (font (size 1.27 1.27)) (hide yes)))
+		(pin "1" (uuid "32cae6b5-36d9-54c8-be30-0b446f7573a0"))
+		(pin "2" (uuid "206a5458-84be-50e7-9a44-17c20af09dea"))
+		(instances (project "monitor" (path "/7dfcd77a-444d-516a-bbad-96511c6088c2" (reference "J3") (unit 1))))
+	)
+	(sheet_instances (path "/" (page "1")))
+)

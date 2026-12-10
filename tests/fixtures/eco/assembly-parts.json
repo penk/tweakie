@@ -1,0 +1,25 @@
+{
+  "parts": {
+    "J1": {
+      "footprint": "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+      "manufacturer": "Shenzhen Kinghelm Elec",
+      "mpn": "KH-2.54PH180-1X2P-L11.5",
+      "lcsc": "C2905434",
+      "source": "https://jlcpcb.com/partdetail/KH-2.54PH180-1X2P-L11.5/C2905434"
+    },
+    "J2": {
+      "footprint": "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+      "manufacturer": "Shenzhen Kinghelm Elec",
+      "mpn": "KH-2.54PH180-1X2P-L11.5",
+      "lcsc": "C2905434",
+      "source": "https://jlcpcb.com/partdetail/KH-2.54PH180-1X2P-L11.5/C2905434"
+    },
+    "J3": {
+      "footprint": "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+      "manufacturer": "Shenzhen Kinghelm Elec",
+      "mpn": "KH-2.54PH180-1X2P-L11.5",
+      "lcsc": "C2905434",
+      "source": "https://jlcpcb.com/partdetail/KH-2.54PH180-1X2P-L11.5/C2905434"
+    }
+  }
+}

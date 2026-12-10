@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tweakie schematic edit scope",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "replace": {
+      "$ref": "#/$defs/names",
+      "description": "References present in both schematics that may change footprint, symbol identity or pin inventory."
+    },
+    "rebind": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "required": ["reference", "pad", "from", "to"],
+        "additionalProperties": false,
+        "properties": {
+          "reference": {"type": "string", "minLength": 1},
+          "pad": {"type": "string", "minLength": 1},
+          "from": {"type": ["string", "null"], "minLength": 1},
+          "to": {"type": ["string", "null"], "minLength": 1}
+        }
+      }
+    },
+    "ripup_nets": {
+      "$ref": "#/$defs/names",
+      "description": "Affected native net names whose unlocked tracks, arcs and vias may be removed."
+    },
+    "ripup_uuids": {
+      "$ref": "#/$defs/names",
+      "description": "Exact unlocked track, arc and via UUIDs on affected nets that may be removed."
+    }
+  },
+  "$defs": {
+    "names": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1}
+    }
+  }
+}

@@ -1,0 +1,276 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tweakie placement brief",
+  "description": "Use millimetres in the KiCad board frame, with X increasing right and Y increasing down. Positive angles are counterclockwise in degrees. The place command requires a populated, net-assigned two-layer board with a closed outline and zero tracks and vias. Board references, locks, relative connections, compatible roles, legal geometry and the bounded search grid are checked at runtime.",
+  "$comment": "src/tweakie/placement.py checks reference existence, rule matches, mutually exclusive roles, complete role or protection assignment during place, locked and protected poses, relative net binding and dependency order, geometry, and coordinate limits after translation. Attachments use exact child and parent references. Runtime search grids must have ordered bounds and at most 100000 position and rotation combinations after quantization and angle deduplication.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "anchors": {
+      "description": "Fixed mechanical poses keyed by exact footprint reference.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/pose" }
+    },
+    "windows": {
+      "description": "Absolute search windows keyed by exact footprint reference.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/window" }
+    },
+    "relative": {
+      "description": "One rule or a list of rules with origin offsets from one electrically connected peer per matched footprint. Offsets follow the board axes even when the peer is rotated.",
+      "anyOf": [
+        { "$ref": "#/$defs/relativeRule" },
+        { "type": "array", "items": { "$ref": "#/$defs/relativeRule" } }
+      ]
+    },
+    "attachments": {
+      "description": "Mechanical attachment rules keyed by exact child reference. The placer tries each nominal pose and uses the tolerances to check saved placements. Ordinary collision and edge checks still apply.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/attachment" }
+    },
+    "free": {
+      "description": "One rule or a list of rules for region placement. Omitted bounds use the board outline's bounding box.",
+      "anyOf": [
+        { "$ref": "#/$defs/regionRule" },
+        { "type": "array", "items": { "$ref": "#/$defs/regionRule" } }
+      ]
+    },
+    "protected": {
+      "description": "Exact references to hold at their current poses, or a map of exact references to expected current poses. Native KiCad footprint locks also apply.",
+      "anyOf": [
+        { "type": "array", "items": { "type": "string" } },
+        { "type": "object", "additionalProperties": { "$ref": "#/$defs/pose" } }
+      ]
+    },
+    "keycaps": {
+      "description": "Optional rectangular keycap envelopes keyed by exact footprint reference. The checker compares supplied envelopes on the same cap face independently of footprint courtyards.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/keycap" }
+    },
+    "critical": {
+      "description": "Critical route checks applied to the saved PCB by verify and fabricate.",
+      "type": "object",
+      "required": ["paths"],
+      "properties": {
+        "paths": { "type": "array", "minItems": 1, "items": { "type": "object" } },
+        "pairs": { "type": "array", "items": { "type": "object" } },
+        "protection": { "type": "array", "items": { "type": "object" } }
+      },
+      "additionalProperties": false
+    },
+    "break_lines": {
+      "description": "Named finite PCB separation lines. Verification checks net-assigned copper against the lines on every enabled copper layer.",
+      "type": "object",
+      "propertyNames": { "minLength": 1 },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["start_mm", "end_mm"],
+        "properties": {
+          "start_mm": { "$ref": "#/$defs/point" },
+          "end_mm": { "$ref": "#/$defs/point" },
+          "clearance_mm": { "type": "number", "minimum": 0, "exclusiveMaximum": 2147.4836475 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "pcb_openings": {
+      "description": "Per-footprint PCB openings. Select actual PCB void with a board-frame polygon, or claim the single closed interior cutout drawn on the footprint's Edge.Cuts layer. Each local access rectangle must fit in the void at the placed pose.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["mount_side", "component_face", "regions"],
+        "oneOf": [
+          { "required": ["selection_mm"] },
+          { "required": ["owned_edge_cuts"] }
+        ],
+        "dependentRequired": { "allow_parent_courtyard": ["owned_edge_cuts"] },
+        "properties": {
+          "selection_mm": { "type": "array", "minItems": 3, "items": { "$ref": "#/$defs/point" } },
+          "owned_edge_cuts": {
+            "const": true,
+            "description": "Require exactly one enclosed native cutout drawn by the owner. During placement the owner must have a fixed pose or a chain of exact attachments to a fixed pose."
+          },
+          "allow_parent_courtyard": {
+            "const": true,
+            "description": "Allow the attachment parent's courtyard on mount_side to extend over this same owned cutout."
+          },
+          "mount_side": { "$ref": "#/$defs/side" },
+          "component_face": { "$ref": "#/$defs/side" },
+          "regions": {
+            "type": "object", "minProperties": 1,
+            "propertyNames": { "minLength": 1 },
+            "additionalProperties": { "$ref": "#/$defs/bounds" }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "$defs": {
+    "point": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "$ref": "#/$defs/coordinate" }
+    },
+    "bounds": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": { "$ref": "#/$defs/coordinate" }
+    },
+    "coordinate": {
+      "type": "number",
+      "exclusiveMinimum": -2147.4836475,
+      "exclusiveMaximum": 2147.4836475
+    },
+    "angle": {
+      "type": "number",
+      "minimum": -2147483647,
+      "maximum": 2147483647
+    },
+    "side": {
+      "enum": ["F.Cu", "B.Cu"]
+    },
+    "pose": {
+      "description": "Footprint origin and mounting pose [x_mm, y_mm, angle_deg, side].",
+      "type": "array",
+      "minItems": 4,
+      "prefixItems": [
+        { "$ref": "#/$defs/coordinate" },
+        { "$ref": "#/$defs/coordinate" },
+        { "$ref": "#/$defs/angle" },
+        { "$ref": "#/$defs/side" }
+      ],
+      "items": false
+    },
+    "refPatterns": {
+      "description": "A reference selector or a list of selectors. Selectors allow exact references and case-sensitive shell-style patterns.",
+      "anyOf": [
+        { "type": "string", "minLength": 1 },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      ]
+    },
+    "domain": {
+      "type": "object",
+      "required": ["step_mm", "angles_deg", "side"],
+      "properties": {
+        "bounds": {
+          "description": "Inclusive origin bounds [min_x, min_y, max_x, max_y] in millimetres.",
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/coordinate" }
+        },
+        "step_mm": {
+          "description": "Grid spacing, rounded to KiCad's internal 1 nm coordinate resolution.",
+          "$ref": "#/$defs/coordinate",
+          "exclusiveMinimum": 0.0000005
+        },
+        "angles_deg": {
+          "description": "Allowed KiCad footprint rotations. Equivalent angles share one candidate orientation.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/angle" }
+        },
+        "side": { "$ref": "#/$defs/side" }
+      }
+    },
+    "window": {
+      "$ref": "#/$defs/domain",
+      "required": ["bounds"],
+      "unevaluatedProperties": false
+    },
+    "relativeRule": {
+      "$ref": "#/$defs/domain",
+      "required": ["refs", "connected_to", "bounds"],
+      "properties": {
+        "refs": { "$ref": "#/$defs/refPatterns" },
+        "connected_to": { "$ref": "#/$defs/refPatterns" }
+      },
+      "unevaluatedProperties": false
+    },
+    "regionRule": {
+      "$ref": "#/$defs/domain",
+      "required": ["refs"],
+      "properties": {
+        "refs": { "$ref": "#/$defs/refPatterns" }
+      },
+      "unevaluatedProperties": false
+    },
+    "attachment": {
+      "type": "object",
+      "required": ["parent", "offset_mm", "rotation_deg", "face", "position_tolerance_mm", "rotation_tolerance_deg"],
+      "additionalProperties": false,
+      "properties": {
+        "parent": {
+          "description": "Exact reference of the parent footprint.",
+          "type": "string",
+          "minLength": 1
+        },
+        "offset_mm": {
+          "description": "Offset [x, y] from the parent origin in the parent's unflipped footprint axes. Rear-mounted parents reflect local Y before rotation.",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "$ref": "#/$defs/coordinate" }
+        },
+        "rotation_deg": {
+          "description": "Child orientation relative to the parent's unflipped X axis. Rear-mounted parents reverse the sign of this rotation.",
+          "$ref": "#/$defs/angle"
+        },
+        "face": {
+          "description": "Child mounting side given absolutely or relative to the parent.",
+          "enum": ["F.Cu", "B.Cu", "same", "opposite"]
+        },
+        "position_tolerance_mm": {
+          "description": "Maximum radial error of the child origin measured from its nominal board position.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "rotation_tolerance_deg": {
+          "description": "Maximum shortest angular error between the observed and nominal board orientations.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 180
+        }
+      }
+    },
+    "keycapSize": {
+      "$ref": "#/$defs/coordinate",
+      "minimum": 0.0000015
+    },
+    "keycap": {
+      "type": "object",
+      "required": ["width_mm", "height_mm"],
+      "additionalProperties": false,
+      "properties": {
+        "width_mm": { "$ref": "#/$defs/keycapSize" },
+        "height_mm": { "$ref": "#/$defs/keycapSize" },
+        "offset_mm": {
+          "description": "Cap center offset [x, y] from the unflipped footprint origin, in its local axes.",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "$ref": "#/$defs/coordinate" },
+          "default": [0, 0]
+        },
+        "rotation_deg": {
+          "description": "Cap rotation relative to the unflipped footprint.",
+          "$ref": "#/$defs/angle",
+          "default": 0
+        },
+        "face": {
+          "description": "Physical cap face, independent of the footprint mounting side.",
+          "$ref": "#/$defs/side",
+          "default": "F.Cu"
+        }
+      }
+    }
+  }
+}

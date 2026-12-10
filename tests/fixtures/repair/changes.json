@@ -1,0 +1,19 @@
+{
+  "replace": [
+    "J2"
+  ],
+  "rebind": [
+    {
+      "reference": "J3",
+      "pad": "1",
+      "from": "/SENSE",
+      "to": "/RETURN_SENSE"
+    }
+  ],
+  "ripup_nets": [
+    "/SENSE"
+  ],
+  "ripup_uuids": [
+    "3ce790a9-da8f-42bf-9cbe-b38aeef49b98"
+  ]
+}

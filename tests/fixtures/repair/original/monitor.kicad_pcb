@@ -1,0 +1,540 @@
+(kicad_pcb
+	(version 20240108)
+	(generator "pcbnew")
+	(generator_version "8.0")
+	(general
+		(thickness 1.6)
+		(legacy_teardrops no)
+	)
+	(paper "A4")
+	(layers
+		(0 "F.Cu" signal)
+		(31 "B.Cu" signal)
+		(32 "B.Adhes" user "B.Adhesive")
+		(33 "F.Adhes" user "F.Adhesive")
+		(34 "B.Paste" user)
+		(35 "F.Paste" user)
+		(36 "B.SilkS" user "B.Silkscreen")
+		(37 "F.SilkS" user "F.Silkscreen")
+		(38 "B.Mask" user)
+		(39 "F.Mask" user)
+		(40 "Dwgs.User" user "User.Drawings")
+		(41 "Cmts.User" user "User.Comments")
+		(42 "Eco1.User" user "User.Eco1")
+		(43 "Eco2.User" user "User.Eco2")
+		(44 "Edge.Cuts" user)
+		(45 "Margin" user)
+		(46 "B.CrtYd" user "B.Courtyard")
+		(47 "F.CrtYd" user "F.Courtyard")
+		(48 "B.Fab" user)
+		(49 "F.Fab" user)
+		(50 "User.1" user)
+		(51 "User.2" user)
+		(52 "User.3" user)
+		(53 "User.4" user)
+		(54 "User.5" user)
+		(55 "User.6" user)
+		(56 "User.7" user)
+		(57 "User.8" user)
+		(58 "User.9" user)
+	)
+	(setup
+		(pad_to_mask_clearance 0)
+		(allow_soldermask_bridges_in_footprints no)
+		(pcbplotparams
+			(layerselection 0x00010fc_ffffffff)
+			(plot_on_all_layers_selection 0x0000000_00000000)
+			(disableapertmacros no)
+			(usegerberextensions no)
+			(usegerberattributes yes)
+			(usegerberadvancedattributes yes)
+			(creategerberjobfile yes)
+			(dashed_line_dash_ratio 12.000000)
+			(dashed_line_gap_ratio 3.000000)
+			(svgprecision 4)
+			(plotframeref no)
+			(viasonmask no)
+			(mode 1)
+			(useauxorigin no)
+			(hpglpennumber 1)
+			(hpglpenspeed 20)
+			(hpglpendiameter 15.000000)
+			(pdf_front_fp_property_popups yes)
+			(pdf_back_fp_property_popups yes)
+			(dxfpolygonmode yes)
+			(dxfimperialunits yes)
+			(dxfusepcbnewfont yes)
+			(psnegative no)
+			(psa4output no)
+			(plotreference yes)
+			(plotvalue yes)
+			(plotfptext yes)
+			(plotinvisibletext no)
+			(sketchpadsonfab no)
+			(subtractmaskfromsilk no)
+			(outputformat 1)
+			(mirror no)
+			(drillshape 1)
+			(scaleselection 1)
+			(outputdirectory "")
+		)
+	)
+	(net 0 "")
+	(net 1 "/GND")
+	(net 2 "/SENSE")
+	(footprint "RepairFixture:ServiceHeader_Vertical"
+		(layer "F.Cu")
+		(uuid "5e5e4075-d6eb-4d88-8c74-7b278da78b26")
+		(at 42 18)
+		(descr "Two-pad vertical service header for the Tweakie repair fixture")
+		(property "Reference" "J2"
+			(at 0 -2.3 0)
+			(layer "F.SilkS")
+			(uuid "5e69b405-0a30-433d-86e6-8204c86d6cde")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Conn_01x02"
+			(at 0 0 0)
+			(layer "F.Fab")
+			(uuid "db95c55c-5168-4c06-acc3-21808e2ceadb")
+			(effects
+				(font
+					(size 1.27 1.27)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(layer "F.Fab")
+			(hide yes)
+			(uuid "730506ca-11d8-489e-8ffd-09e713acc621")
+			(effects
+				(font
+					(size 1.27 1.27)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 0 0 0)
+			(layer "F.Fab")
+			(hide yes)
+			(uuid "e27c9d3c-d837-4459-bb24-e252fa4c5a55")
+			(effects
+				(font
+					(size 1.27 1.27)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Description" "Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)"
+			(at 0 0 0)
+			(layer "F.Fab")
+			(hide yes)
+			(uuid "6fb45fe6-4654-47de-8e24-5bf66cc3556d")
+			(effects
+				(font
+					(size 1.27 1.27)
+					(thickness 0.15)
+				)
+			)
+		)
+		(path "/7df92b3c-46de-5689-b2e6-3682f0d9dcc6")
+		(sheetfile "monitor.kicad_sch")
+		(attr through_hole)
+		(fp_rect
+			(start -1.6 -1.6)
+			(end 1.6 4.14)
+			(stroke
+				(width 0.05)
+				(type default)
+			)
+			(fill none)
+			(layer "F.CrtYd")
+			(uuid "565fa18f-0693-4f03-983b-57be9b302f8b")
+		)
+		(pad "1" thru_hole rect
+			(at 0 0)
+			(size 1.6 1.6)
+			(drill 1)
+			(layers "*.Cu" "*.Mask" "In1.Cu" "In2.Cu" "In3.Cu" "In4.Cu" "In5.Cu" "In6.Cu"
+				"In7.Cu" "In8.Cu" "In9.Cu" "In10.Cu" "In11.Cu" "In12.Cu" "In13.Cu" "In14.Cu"
+				"In15.Cu" "In16.Cu" "In17.Cu" "In18.Cu" "In19.Cu" "In20.Cu" "In21.Cu"
+				"In22.Cu" "In23.Cu" "In24.Cu" "In25.Cu" "In26.Cu" "In27.Cu" "In28.Cu"
+				"In29.Cu" "In30.Cu"
+			)
+			(remove_unused_layers no)
+			(net 2 "/SENSE")
+			(pinfunction "Pin_1")
+			(pintype "passive")
+			(uuid "d43b8f8d-085e-40fb-98ad-25fa675b0457")
+		)
+		(pad "2" thru_hole circle
+			(at 0 2.54)
+			(size 1.6 1.6)
+			(drill 1)
+			(layers "*.Cu" "*.Mask" "In1.Cu" "In2.Cu" "In3.Cu" "In4.Cu" "In5.Cu" "In6.Cu"
+				"In7.Cu" "In8.Cu" "In9.Cu" "In10.Cu" "In11.Cu" "In12.Cu" "In13.Cu" "In14.Cu"
+				"In15.Cu" "In16.Cu" "In17.Cu" "In18.Cu" "In19.Cu" "In20.Cu" "In21.Cu"
+				"In22.Cu" "In23.Cu" "In24.Cu" "In25.Cu" "In26.Cu" "In27.Cu" "In28.Cu"
+				"In29.Cu" "In30.Cu"
+			)
+			(remove_unused_layers no)
+			(net 1 "/GND")
+			(pinfunction "Pin_2")
+			(pintype "passive")
+			(uuid "f5ffb670-448d-4b08-9be1-aac35638a836")
+		)
+	)
+	(footprint "RepairFixture:ServiceHeader_Vertical"
+		(layer "F.Cu")
+		(uuid "77d96e8b-e290-49ea-9bc2-f220f5cab23c")
+		(at 28 35)
+		(descr "Two-pad vertical service header for the Tweakie repair fixture")
+		(property "Reference" "J3"
+			(at 0 -2.3 0)
+			(layer "F.SilkS")
+			(uuid "a1d45a58-9c62-4411-9672-4f40c27d8c1c")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Conn_01x02"
+			(at 0 0 0)
+			(layer "F.Fab")
+			(uuid "48009fbb-0dda-445d-96c0-2d9ad3025d5a")
+			(effects
+				(font
+					(size 1.27 1.27)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(layer "F.Fab")
+			(hide yes)
+			(uuid "54dff518-93fa-4991-87ee-cd2e452af2f4")
+			(effects
+				(font
+					(size 1.27 1.27)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 0 0 0)
+			(layer "F.Fab")
+			(hide yes)
+			(uuid "a3b08616-8932-44d3-9018-dfb43595c8cb")
+			(effects
+				(font
+					(size 1.27 1.27)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Description" "Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)"
+			(at 0 0 0)
+			(layer "F.Fab")
+			(hide yes)
+			(uuid "dc27e87a-3b18-4413-8020-816518a63dc9")
+			(effects
+				(font
+					(size 1.27 1.27)
+					(thickness 0.15)
+				)
+			)
+		)
+		(path "/4637c49f-c916-52bc-8c45-a7ecb0fde348")
+		(sheetfile "monitor.kicad_sch")
+		(attr through_hole)
+		(fp_rect
+			(start -1.6 -1.6)
+			(end 1.6 4.14)
+			(stroke
+				(width 0.05)
+				(type default)
+			)
+			(fill none)
+			(layer "F.CrtYd")
+			(uuid "e0cab07d-ac57-49d8-8f42-fde6d61fc996")
+		)
+		(pad "1" thru_hole rect
+			(at 0 0)
+			(size 1.6 1.6)
+			(drill 1)
+			(layers "*.Cu" "*.Mask" "In1.Cu" "In2.Cu" "In3.Cu" "In4.Cu" "In5.Cu" "In6.Cu"
+				"In7.Cu" "In8.Cu" "In9.Cu" "In10.Cu" "In11.Cu" "In12.Cu" "In13.Cu" "In14.Cu"
+				"In15.Cu" "In16.Cu" "In17.Cu" "In18.Cu" "In19.Cu" "In20.Cu" "In21.Cu"
+				"In22.Cu" "In23.Cu" "In24.Cu" "In25.Cu" "In26.Cu" "In27.Cu" "In28.Cu"
+				"In29.Cu" "In30.Cu"
+			)
+			(remove_unused_layers no)
+			(net 2 "/SENSE")
+			(pinfunction "Pin_1")
+			(pintype "passive")
+			(uuid "7376cd80-eb32-446b-ba69-53449affae31")
+		)
+		(pad "2" thru_hole circle
+			(at 0 2.54)
+			(size 1.6 1.6)
+			(drill 1)
+			(layers "*.Cu" "*.Mask" "In1.Cu" "In2.Cu" "In3.Cu" "In4.Cu" "In5.Cu" "In6.Cu"
+				"In7.Cu" "In8.Cu" "In9.Cu" "In10.Cu" "In11.Cu" "In12.Cu" "In13.Cu" "In14.Cu"
+				"In15.Cu" "In16.Cu" "In17.Cu" "In18.Cu" "In19.Cu" "In20.Cu" "In21.Cu"
+				"In22.Cu" "In23.Cu" "In24.Cu" "In25.Cu" "In26.Cu" "In27.Cu" "In28.Cu"
+				"In29.Cu" "In30.Cu"
+			)
+			(remove_unused_layers no)
+			(net 1 "/GND")
+			(pinfunction "Pin_2")
+			(pintype "passive")
+			(uuid "3fb25b38-bdba-4fa4-b675-ddffc5f0f190")
+		)
+	)
+	(footprint "RepairFixture:ServiceHeader_Vertical"
+		(locked yes)
+		(layer "F.Cu")
+		(uuid "a2706da0-9282-4614-a53e-c4e35b745d83")
+		(at 16 18)
+		(descr "Two-pad vertical service header for the Tweakie repair fixture")
+		(property "Reference" "J1"
+			(at 0 -2.3 0)
+			(layer "F.SilkS")
+			(uuid "22bde52d-0dd8-48c3-b06d-e7541eada353")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Value" "Conn_01x02"
+			(at 0 0 0)
+			(layer "F.Fab")
+			(uuid "34fbe99c-0f02-4806-b5a9-c89a2e67d3c2")
+			(effects
+				(font
+					(size 1.27 1.27)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(layer "F.Fab")
+			(hide yes)
+			(uuid "867682da-c191-4218-a3d2-2303ac77b0ea")
+			(effects
+				(font
+					(size 1.27 1.27)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 0 0 0)
+			(layer "F.Fab")
+			(hide yes)
+			(uuid "445ab70d-25e1-45f1-bc5b-088c5e832367")
+			(effects
+				(font
+					(size 1.27 1.27)
+					(thickness 0.15)
+				)
+			)
+		)
+		(property "Description" "Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)"
+			(at 0 0 0)
+			(layer "F.Fab")
+			(hide yes)
+			(uuid "35b55101-6e32-410f-b797-090317579505")
+			(effects
+				(font
+					(size 1.27 1.27)
+					(thickness 0.15)
+				)
+			)
+		)
+		(path "/e1bbe307-bf4e-54f0-9f81-49b2834adba5")
+		(sheetfile "monitor.kicad_sch")
+		(attr through_hole)
+		(fp_rect
+			(start -1.6 -1.6)
+			(end 1.6 4.14)
+			(stroke
+				(width 0.05)
+				(type default)
+			)
+			(fill none)
+			(layer "F.CrtYd")
+			(uuid "89f20002-e38b-4b38-8330-156640755168")
+		)
+		(pad "1" thru_hole rect
+			(at 0 0)
+			(size 1.6 1.6)
+			(drill 1)
+			(layers "*.Cu" "*.Mask" "In1.Cu" "In2.Cu" "In3.Cu" "In4.Cu" "In5.Cu" "In6.Cu"
+				"In7.Cu" "In8.Cu" "In9.Cu" "In10.Cu" "In11.Cu" "In12.Cu" "In13.Cu" "In14.Cu"
+				"In15.Cu" "In16.Cu" "In17.Cu" "In18.Cu" "In19.Cu" "In20.Cu" "In21.Cu"
+				"In22.Cu" "In23.Cu" "In24.Cu" "In25.Cu" "In26.Cu" "In27.Cu" "In28.Cu"
+				"In29.Cu" "In30.Cu"
+			)
+			(remove_unused_layers no)
+			(net 2 "/SENSE")
+			(pinfunction "Pin_1")
+			(pintype "passive")
+			(uuid "c2ed0fc5-ebad-4ee1-8f39-23f049b1c066")
+		)
+		(pad "2" thru_hole circle
+			(at 0 2.54)
+			(size 1.6 1.6)
+			(drill 1)
+			(layers "*.Cu" "*.Mask" "In1.Cu" "In2.Cu" "In3.Cu" "In4.Cu" "In5.Cu" "In6.Cu"
+				"In7.Cu" "In8.Cu" "In9.Cu" "In10.Cu" "In11.Cu" "In12.Cu" "In13.Cu" "In14.Cu"
+				"In15.Cu" "In16.Cu" "In17.Cu" "In18.Cu" "In19.Cu" "In20.Cu" "In21.Cu"
+				"In22.Cu" "In23.Cu" "In24.Cu" "In25.Cu" "In26.Cu" "In27.Cu" "In28.Cu"
+				"In29.Cu" "In30.Cu"
+			)
+			(remove_unused_layers no)
+			(net 1 "/GND")
+			(pinfunction "Pin_2")
+			(pintype "passive")
+			(uuid "c66ed71e-250d-471a-939b-cec0be5eda0b")
+		)
+	)
+	(gr_line
+		(start 0 55)
+		(end 0 0)
+		(stroke
+			(width 0.1)
+			(type default)
+		)
+		(layer "Edge.Cuts")
+		(uuid "3a3a6cbb-f736-48c2-98c3-2ad408ad0c21")
+	)
+	(gr_line
+		(start 60 0)
+		(end 60 55)
+		(stroke
+			(width 0.1)
+			(type default)
+		)
+		(layer "Edge.Cuts")
+		(uuid "a45fdc25-ed64-4279-af79-bec3147c0d08")
+	)
+	(gr_line
+		(start 0 0)
+		(end 60 0)
+		(stroke
+			(width 0.1)
+			(type default)
+		)
+		(layer "Edge.Cuts")
+		(uuid "a752226a-39ae-4321-a1a6-371211332cd2")
+	)
+	(gr_line
+		(start 60 55)
+		(end 0 55)
+		(stroke
+			(width 0.1)
+			(type default)
+		)
+		(layer "Edge.Cuts")
+		(uuid "da984b68-3bfe-4271-b6b4-e46ecbe286e5")
+	)
+	(segment
+		(start 42 20.54)
+		(end 16 20.54)
+		(width 0.2)
+		(layer "F.Cu")
+		(net 1)
+		(uuid "3ce790a9-da8f-42bf-9cbe-b38aeef49b98")
+	)
+	(segment
+		(start 28 37.54)
+		(end 28 36.3883)
+		(width 0.2)
+		(locked yes)
+		(layer "B.Cu")
+		(net 1)
+		(uuid "5f5f8b49-5fa0-4fe0-aa1b-3797e8954a79")
+	)
+	(segment
+		(start 27.2082 36.3883)
+		(end 16 25.1801)
+		(width 0.2)
+		(locked yes)
+		(layer "B.Cu")
+		(net 1)
+		(uuid "b71a44e4-bd90-4d13-9980-4548e4b673e4")
+	)
+	(segment
+		(start 28 36.3883)
+		(end 27.2082 36.3883)
+		(width 0.2)
+		(locked yes)
+		(layer "B.Cu")
+		(net 1)
+		(uuid "d59baedc-9aa8-47f1-bfd1-019d42618bea")
+	)
+	(segment
+		(start 16 25.1801)
+		(end 16 20.54)
+		(width 0.2)
+		(locked yes)
+		(layer "B.Cu")
+		(net 1)
+		(uuid "df959c27-e6a5-46f1-ab5a-dff3bb20948f")
+	)
+	(segment
+		(start 16 18)
+		(end 42 18)
+		(width 0.2)
+		(layer "F.Cu")
+		(net 2)
+		(uuid "4315b23a-a32a-4a7e-b760-0ecbb092df69")
+	)
+	(segment
+		(start 16.2879 19.1517)
+		(end 16 19.1517)
+		(width 0.2)
+		(layer "B.Cu")
+		(net 2)
+		(uuid "43f6f34b-fbb7-4b2a-9145-a6273ecf00f2")
+	)
+	(segment
+		(start 28 30.8638)
+		(end 16.2879 19.1517)
+		(width 0.2)
+		(layer "B.Cu")
+		(net 2)
+		(uuid "9f80cb5e-6d3c-4b01-b529-dd5e3c77fe82")
+	)
+	(segment
+		(start 16 18)
+		(end 16 19.1517)
+		(width 0.2)
+		(layer "B.Cu")
+		(net 2)
+		(uuid "d5219b28-2a85-4529-ad16-c6bf8a448d1f")
+	)
+	(segment
+		(start 28 35)
+		(end 28 30.8638)
+		(width 0.2)
+		(layer "B.Cu")
+		(net 2)
+		(uuid "f8049a60-b0b3-4305-afe1-3c881aad51fc")
+	)
+)

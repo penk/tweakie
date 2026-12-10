@@ -1,0 +1,2 @@
+# The Toolkit export regression compares the UTF-8 BOM fixture byte for byte.
+tests/fixtures/eco/assembly-subset.csv -text whitespace=cr-at-eol

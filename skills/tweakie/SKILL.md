@@ -1,0 +1,44 @@
+---
+name: tweakie
+description: Populate, place, route and repair two-layer KiCad projects with Tweakie. Also covers schematic edits, PCB geometry checks, optional keyboard RGB generation, native verification and local manufacturing export.
+---
+
+# Tweakie
+
+Read `tweakie schema` for the machine-readable placement contract and coordinate conventions.
+
+Use the installed `tweakie` or the checkout's `./tweakie`. It runs in a KiCad Python venv and writes each run to a fresh directory. Resolve the physical brief with the user, including which choices they delegated.
+
+Deliver the PCB schematic, board, project rules and required libraries, then verify the saved placement and routing and prepare the requested BOM and fabrication files. Use the specified PCB outline, cutouts, footprint dimensions and fabrication tolerances. Use a firmware matrix or build to substantiate pin mapping where relevant. Claims about modeled USB impedance or return paths need the actual PCB geometry and fabrication stackup. Hardware bring-up is separate from software acceptance.
+
+To start a new board, run `tweakie populate SCHEMATIC --outline OUTLINE --out NEW_DIR` with its same-named project rules and any local footprint tables and libraries. The outline JSON holds a closed `outer` polygon and optional interior `cutouts` in millimetres. Populate resolves exact footprint IDs, records pad and schematic UUID bindings, and saves the zero-copper board with parts parked for placement. You can also give `tweakie solve` the schematic and the outline directly.
+
+For a schematic edit to a routed project, use `tweakie eco BOARD EDITED_SCHEMATIC --brief BRIEF --out NEW_DIR`. Keep the edited schematic separate with the same project name and rules. Give each new or replaced footprint an explicit placement. For a replacement or retained-pin net change, add `--changes EDITS` using `tweakie schema --kind eco`. Declare the exact replacements, pin before/after nets, and copper UUIDs or full affected nets authorized for removal. Use `tweakie ripup BOARD --uuid UUID --out NEW_DIR` for explicit copper removal without a schematic edit. Read the preserved and removed UUID inventories.
+
+With `ready_to_route: true`, use the returned board for `tweakie route`, then `tweakie verify` on the selected routed board. Pass the original brief to both. An accepted stage with open connections returns exit 2. Resolve errors or dangling-copper findings before routing.
+
+For a new per-key RGB keyboard from a local matrix-annotated layout, run `tweakie keyboard rgb LAYOUT --out NEW_DIR` in a KiCad 10 venv. The command can fetch its pinned runtime on first use. Check the reported LED and capacitor counts, pin nets and schematic links. A complete generation report describes the saved starting project. Review the board opening, switch and socket fit, LED power and data interface, ERC, native DRC and routing before acceptance.
+
+Translate the physical brief into millimetres in the KiCad board frame. Use `anchors` for switch centers and fixed mechanical poses, `windows` for constrained components, and `relative` for diodes matched through the switch nets. Supply keycap envelopes when their size and physical face matter. A firmware matrix establishes electrical identity. Stagger, splay and thumb placement come from the physical design. The distribution includes a working brief at `share/tweakie/examples/brief.json` in the venv.
+
+Use `attachments` to place a child by its exact reference, including an LED or bypass capacitor. Each attachment gives the parent's reference, the offset and rotation in its unflipped footprint axes, the child's required face, and position and rotation tolerances. Supply these values from the parts and design. The tool checks the saved child pose and still applies ordinary geometry checks.
+
+When placement is blocked by a missing courtyard or library, run `tweakie inspect BOARD --footprint REF --out NEW_DIR`. Use the reported library ID and table paths to find the original. Compare numbered pad positions, dimensions and drills before selecting a library candidate. When the exact variant is unavailable, preserve its pad geometry and document any project-local footprint repair against authoritative part dimensions. Keep the original project unchanged.
+
+Use `pcb_openings` for a component that projects through a PCB opening. Derive its selection polygon from `Edge.Cuts` or use `owned_edge_cuts: true` for a closed interior contour drawn on the footprint itself. Define the footprint-local access regions from the selected part. Use `allow_parent_courtyard: true` only when the attachment parent must span the same void. The shared placement and verification checks apply those permissions to the declared faces and keep native copper and drill checks active.
+
+Run `tweakie solve BOARD --brief BRIEF --attempts 2 --timeout SECONDS --out NEW_DIR` on a board with zero input tracks and vias. For a placed board, use `tweakie route` with the same brief and retry settings. Allow up to four attempts for a larger board. The timeout bounds each attempt. A retry alternates direction strategy and uses any checked partial copper, then can return to the original routing input if the partial route stalls. Native clearance findings on an imported candidate make subsequent attempts add a small clearance guard to the routing export. Use mechanical findings to identify colliding parts and their legal moves, and `routing_feedback` on incomplete routes to locate open nets. Revise eligible parts within the agreed constraints and use a fresh run for each changed brief.
+
+For a few remaining opens, run `tweakie seed-open BOARD --net EXACT_NET --brief BRIEF --out NEW_DIR`. Repeat `--net` to select more nets. Check `admitted` in the run report before using the returned board. An admitted partial repair still returns exit 2. For a failed search, inspect `blocked[].terminal_access` in `seed-open.json` before changing placement. It shows short trace and via escape samples for both native endpoints and nearby blocking geometry by UUID, net and layer when available. Zero passing samples covers only the tested exits.
+
+Record PCB breakaways as named `break_lines` with `start_mm`, `end_mm` and optional `clearance_mm`. Keep the same brief for final verification. A crossing of net-assigned tracks, vias, pads or filled zones fails even if native DRC passes. If a schematic net spans separated sections, resolve the PCB net boundaries and document the off-board connection before accepting the design.
+
+Run `tweakie critical BOARD --checks CHECKS --out NEW_DIR` for named pad-to-pad routes, layer and via limits, pair skew and sampling over a saved reference plane. Put the checks in the placement brief's `critical` field to require them for routing completion, verification and fabrication. For exposed interfaces, supply a `protection` block with the exact port, oriented input paths, part-bound bridge pads and a short trace/via return to filled ground. Add VBUS and CC paths where the design declares clamps. Source the internal pin mapping from the exact selected part. Report missing route measurements and physical witnesses, and leave impedance and hardware ESD qualification open until measured.
+
+For a JLCPCB handoff, run `tweakie fabricate BOARD --brief BRIEF --parts PARTS --out NEW_DIR` with the installed JLCPCB Fabrication Toolkit from KiCad's Plugin and Content Manager. Use `--plugin-dir` for a separately located installation. Keep the final physical brief. Use exact catalog identities from KiCad fields or a `parts` manifest with entries keyed by reference and the `footprint`, `manufacturer`, `mpn` and `lcsc` fields. An optional `source` records the selection's HTTPS catalog page. Generic package descriptions require a selected part.
+
+For selective assembly, use `--assembly-bom SELECTED.csv --assembly-side bottom` in place of `--parts`. List the requested references, exact Toolkit footprint names, quantities, display values and supplier codes. The BOM and CPL must cover the same requested references on the designated native side. Tweakie keeps the plugin's placement coordinates and rotations and plots the entire PCB.
+
+Read both readiness flags. `fabrication_ready` covers the applied board checks and exported fabrication archive. `assembly_ready` adds reconciliation of the plugin's BOM, quantities, part codes, DNP omissions and positions. Inspect the reported plotting settings and check origin, orientation, current stock and supplier acceptance before ordering. The command stages a local handoff for review.
+
+Report the selected editable board and its native violation, unconnected and schematic-parity counts. A successful placement can still have open connections. A complete electrical result requires the saved board to pass all three checks. Report uncovered physical or electrical requirements separately, especially connector fit, reference planes and impedance.
