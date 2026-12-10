@@ -177,7 +177,8 @@ def fabricate(board_path, brief, parts, out, *, kicad_cli, plugin_dir=None, time
     check_project(staged, original, include_board=True)
     try:
         electrical = verify(staged, kicad_cli=kicad_cli, output_dir=out / "check", timeout=drc_timeout,
-                            critical_checks=brief.get("critical") if brief is not None else None)
+                            critical_checks=brief.get("critical") if brief is not None else None,
+                            routing_quality=brief.get("routing_quality") if brief is not None else None)
         board = pcb.LoadBoard(str(staged))
         if board is None or not list(board.GetFootprints()):
             raise ValueError(f"Fabrication requires a populated native PCB: {board_path}")

@@ -415,6 +415,16 @@ def _passing_critical(verification):
     ) for item in rows if item["status"] == "complete"}
 
 
+def _passing_routing_quality(verification):
+    if "routing_quality" not in verification:
+        return set()
+    report = json.loads(Path(verification["routing_quality"]["report"]).read_text(encoding="utf-8"))
+    passed = {("branch", name) for name, branch in report["branches"].items() if branch["status"] == "complete"}
+    if report.get("vias", {}).get("status") == "complete":
+        passed.add(("max_vias", "board"))
+    return passed
+
+
 def _save_candidate(path, board, retained_digest, original, new_uuids):
     if not board.BuildConnectivity():
         raise RuntimeError("KiCad could not rebuild connectivity for local repair")
@@ -438,11 +448,12 @@ def seed_open(source, out, *, nets, brief, kicad_cli, timeout, drc_timeout, step
     if unknown:
         raise ValueError(f"Unknown native nets: {', '.join(sorted(unknown))}")
     critical = brief.get("critical") if brief is not None else None
+    quality = brief.get("routing_quality") if brief is not None else None
     mechanical = _mechanical(board, brief, out / "mechanical-baseline.json")
 
     def verify_stage(path, name):
         return verify(path, kicad_cli=kicad_cli, output_dir=out / name,
-                      timeout=drc_timeout, critical_checks=critical)
+                      timeout=drc_timeout, critical_checks=critical, routing_quality=quality)
 
     baseline = verify_stage(starting, "baseline")
     initial = _items(board)
@@ -520,14 +531,17 @@ def seed_open(source, out, *, nets, brief, kicad_cli, timeout, drc_timeout, step
             fresh_counts = Counter(net for net, _, _ in _opens(native, _items(saved)))
             mechanically_passed = _mechanical(saved, brief, out / "mechanical.json")
             critical_regressed = _passing_critical(baseline) - _passing_critical(native)
+            quality_regressed = _passing_routing_quality(baseline) - _passing_routing_quality(native)
             improved = native["unconnected"] < baseline["unconnected"]
             monotonic = all(count <= old_counts[net] for net, count in fresh_counts.items())
             preserved_scope = all(fresh_counts[net] == count for net, count in old_counts.items() if net not in net_names)
             report["candidate"] = {"board": str(work), "verification": native,
                                    "opens_by_net": {name or "(unknown)": count for name, count in fresh_counts.items()},
                                    "regressed_critical": sorted(critical_regressed)}
+            if quality is not None:
+                report["candidate"]["regressed_routing_quality"] = sorted(quality_regressed)
             if (not native["violations"] and not native["parity"] and improved and monotonic
-                    and preserved_scope and mechanically_passed and not critical_regressed):
+                    and preserved_scope and mechanically_passed and not critical_regressed and not quality_regressed):
                 accepted = {"board": str(work), "verification": native}
                 report.update(admitted=True, added_copper_uuids=sorted(added), protected_geometry_sha256=digest)
             else:

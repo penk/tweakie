@@ -115,12 +115,16 @@ def _probe_custom_rules(board, custom_rules, kicad_cli, out, timeout):
     return {"report": str(drc_path), "log": str(log_path), "rules_sha256": sha256(custom_rules)}
 
 
-def verify(board_path, *, kicad_cli, output_dir, timeout=30, critical_checks=None):
+def verify(board_path, *, kicad_cli, output_dir, timeout=30, critical_checks=None, routing_quality=None):
     deadline = time.monotonic() + timeout
     board_path = board_path.resolve(strict=True)
     output_dir = output_dir.resolve()
     before = project_hashes(board_path)
     rules = _read_rules(board_path)
+    if routing_quality is not None:
+        from .routing_quality import validate
+
+        validate(routing_quality)
     output_dir.mkdir(parents=True, exist_ok=True)
     custom_rules = board_path.with_suffix(".kicad_dru")
     if custom_rules.is_file():
@@ -190,6 +194,29 @@ def verify(board_path, *, kicad_cli, output_dir, timeout=30, critical_checks=Non
             "protection_findings": protection_findings,
         }
         if checked["status"] != "complete":
+            summary["status"] = "incomplete"
+    if routing_quality is not None:
+        import pcbnew
+
+        from .routing_quality import measure
+
+        checks_path = output_dir / "routing-quality-checks.json"
+        quality_path = output_dir / "routing-quality.json"
+        write_json(checks_path, routing_quality)
+        quality = measure(pcbnew.LoadBoard(str(board_path)), routing_quality, pcbnew)
+        write_json(quality_path, quality)
+        check_project(board_path, before, include_board=True)
+        branch_fields = {"net", "tap", "trunk_start", "trunk_end", "branch_length_mm", "max_branch_length_mm",
+                         "join_mm", "join_layer", "vias", "status", "findings"}
+        summary["routing_quality"] = {
+            "status": quality["status"], "report": str(quality_path), "report_sha256": sha256(quality_path),
+            "checks": str(checks_path), "checks_sha256": sha256(checks_path),
+            "findings": {name: {key: value for key, value in branch.items() if key in branch_fields}
+                         for name, branch in quality["branches"].items() if branch["status"] != "complete"},
+        }
+        if "vias" in quality:
+            summary["routing_quality"]["vias"] = quality["vias"]
+        if quality["status"] != "complete":
             summary["status"] = "incomplete"
     write_json(Path(summary["report"]), summary)
     return summary

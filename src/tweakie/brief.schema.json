@@ -58,6 +58,35 @@
       },
       "additionalProperties": false
     },
+    "routing_quality": {
+      "description": "Optional limits measured on the saved board by verification, routing and fabrication.",
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "max_vias": { "type": "integer", "minimum": 0, "description": "Maximum count of physical via objects on the whole board." },
+        "branches": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "net", "tap", "trunk_start", "trunk_end", "max_branch_length_mm"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "net": { "type": "string", "minLength": 1 },
+              "tap": { "$ref": "#/$defs/routingQualityEndpoint" },
+              "trunk_start": { "$ref": "#/$defs/routingQualityEndpoint" },
+              "trunk_end": { "$ref": "#/$defs/routingQualityEndpoint" },
+              "max_branch_length_mm": {
+                "type": "number", "minimum": 0,
+                "description": "Maximum planar centerline length from tap pad to the first join on the specified trunk."
+              }
+            }
+          }
+        }
+      }
+    },
     "break_lines": {
       "description": "Named finite PCB separation lines. Verification checks net-assigned copper against the lines on every enabled copper layer.",
       "type": "object",
@@ -107,6 +136,13 @@
     }
   },
   "$defs": {
+    "routingQualityEndpoint": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "Exact native footprint reference and pad number."
+    },
     "point": {
       "type": "array",
       "minItems": 2,

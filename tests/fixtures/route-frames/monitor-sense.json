@@ -1,0 +1,10 @@
+{
+  "links": [
+    {
+      "start": {"reference": "J1", "pad": "1", "kind": "plated_through_hole"},
+      "end": {"reference": "J2", "pad": "1", "kind": "plated_through_hole"},
+      "layer": "F.Cu",
+      "frames": [{"angle_deg": 30}]
+    }
+  ]
+}

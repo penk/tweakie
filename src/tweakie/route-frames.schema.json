@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tweakie local-frame link plan",
+  "description": "Place ordered single-layer links between native pads on the same net. Coordinates in reports are in millimeters, with board X right and Y down. Angles use KiCad's counterclockwise convention.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["links"],
+  "properties": {
+    "links": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/link"}
+    }
+  },
+  "$defs": {
+    "link": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end", "layer", "frames"],
+      "properties": {
+        "start": {"$ref": "#/$defs/endpoint"},
+        "end": {"$ref": "#/$defs/endpoint"},
+        "layer": {"enum": ["F.Cu", "B.Cu"]},
+        "frames": {
+          "description": "One frame for a local group, or two frames to join neighboring orientations. Each accepts the local axes and their 45-degree diagonals.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": {"oneOf": [{"$ref": "#/$defs/footprintFrame"}, {"$ref": "#/$defs/angleFrame"}]}
+        }
+      }
+    },
+    "endpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reference", "pad"],
+      "properties": {
+        "reference": {"type": "string", "minLength": 1},
+        "pad": {"type": "string", "minLength": 1},
+        "kind": {
+          "description": "Select by physical land when one pad number has multiple physical members on the requested layer. The result must identify one physical pad.",
+          "enum": ["paste", "plated_through_hole"]
+        }
+      }
+    },
+    "footprintFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reference"],
+      "properties": {
+        "reference": {"type": "string", "minLength": 1}
+      }
+    },
+    "angleFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["angle_deg"],
+      "properties": {
+        "angle_deg": {"type": "number", "minimum": -360, "maximum": 360}
+      }
+    }
+  }
+}

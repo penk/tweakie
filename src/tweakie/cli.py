@@ -43,7 +43,7 @@ def _parse_args(argv):
     parser = Parser(prog="tweakie", description=__doc__)
     commands = parser.add_subparsers(dest="operation", required=True)
     schema = commands.add_parser("schema", help="Print a Tweakie JSON Schema.")
-    schema.add_argument("--kind", choices=("placement", "eco"), default="placement")
+    schema.add_argument("--kind", choices=("placement", "eco", "route-frames"), default="placement")
     commands.add_parser("keyboard", help="Generate projects with the optional keyboard adapter.")
     populate = commands.add_parser("populate", help="Build a fresh board from a KiCad schematic.")
     populate.add_argument("board", metavar="SCHEMATIC", type=Path)
@@ -82,6 +82,17 @@ def _parse_args(argv):
     seed.add_argument("--max-span-mm", type=_number_between(.1, 100), default=30)
     seed.add_argument("--edge-clearance-mm", type=_number_between(0, 5), default=0,
                       help="Optional copper-edge clearance floor above the project's native minimum.")
+    frames = commands.add_parser("route-frames", help="Route ordered pad links in specified local frames.")
+    frames.add_argument("board", metavar="BOARD", type=Path)
+    frames.add_argument("--connections", type=Path, required=True, help="Local-frame pad-link plan JSON.")
+    frames.add_argument("--brief", type=Path, help="Original PCB constraints to recheck.")
+    frames.add_argument("--out", type=Path, required=True, help="New run directory.")
+    frames.add_argument("--kicad-cli", default=os.environ.get("KICAD_CLI"))
+    frames.add_argument("--drc-timeout", type=_positive_int, default=30)
+    frames.add_argument("--timeout", type=_positive_int, default=60, help="Local search budget in seconds.")
+    frames.add_argument("--max-span-mm", type=_number_between(.1, 100), default=30)
+    frames.add_argument("--edge-clearance-mm", type=_number_between(0, 5), default=0,
+                        help="Optional copper-edge clearance floor above the project's native minimum.")
     fabrication = commands.add_parser("fabricate", help="Run the installed Fabrication Toolkit on a verified project.")
     fabrication.add_argument("board", metavar="BOARD", type=Path)
     fabrication.add_argument("--out", type=Path, required=True, help="New run directory.")
@@ -276,9 +287,11 @@ def _place(args, board, brief, out, original):
 
 def _route(args, board, brief, out, baseline=None):
     critical_checks = brief.get("critical") if brief is not None else None
-    if baseline is None or critical_checks is not None:
+    quality = brief.get("routing_quality") if brief is not None else None
+    quality_args = {"routing_quality": quality} if quality is not None else {}
+    if baseline is None or critical_checks is not None or quality_args:
         baseline = verify(board, kicad_cli=args.kicad_cli, output_dir=out / "baseline",
-                          timeout=args.drc_timeout, critical_checks=critical_checks)
+                          timeout=args.drc_timeout, critical_checks=critical_checks, **quality_args)
     mechanical = _mechanical(board, brief, out / "mechanical-baseline.json")
     passed = _passes_mechanical(mechanical)
     best = {
@@ -302,12 +315,12 @@ def _route(args, board, brief, out, baseline=None):
             backend = route_board(seed, attempt, kicad_cli=args.kicad_cli,
                                   freerouting_jar=args.freerouting_jar, java=args.java,
                                   timeout=args.timeout, max_passes=args.max_passes, strategy=strategy,
-                                  baseline=seed_check, clearance_guard_um=clearance_guard_um)
+                                  baseline=seed_check, clearance_guard_um=clearance_guard_um, **quality_args)
             clearance_guard_um = max(clearance_guard_um, clearance_retry_guard(backend))
             candidate = attempt / board.name
             check_project(candidate, protected)
             verification = verify(candidate, kicad_cli=args.kicad_cli, output_dir=attempt / "check",
-                                  timeout=args.drc_timeout, critical_checks=critical_checks)
+                                  timeout=args.drc_timeout, critical_checks=critical_checks, **quality_args)
             mechanical = _mechanical(candidate, brief, attempt / "mechanical.json")
             passed = _passes_mechanical(mechanical)
             record = {
@@ -328,10 +341,10 @@ def _route(args, board, brief, out, baseline=None):
             if (passed and not (verification["parity"] or verification["violations"])
                     and verification["unconnected"] < checked["unconnected"]):
                 best = record
-                if not verification["unconnected"]:
+                if not verification["unconnected"] and not quality_args:
                     break
             best_board = Path(best["board"])
-            if seed == best_board:
+            if seed == best_board or not best["verification"]["unconnected"]:
                 # Retry from the original input when a fixed partial route stalls.
                 seed, seed_check = board, baseline
             else:
@@ -344,6 +357,8 @@ def _route(args, board, brief, out, baseline=None):
                 out / "routing-feedback.json",
             ),
         }
+    elif best["verification"].get("routing_quality", {}).get("status") == "incomplete":
+        best.setdefault("detail", "KiCad connections are closed and declared routing quality limits need revision")
     elif best["verification"].get("critical", {}).get("status") == "incomplete":
         best.setdefault("detail", "KiCad connections are closed, but declared critical copper checks need revision")
     return {**best, "baseline": baseline, "attempts": attempts}
@@ -391,7 +406,7 @@ def _run(args, report):
     report.update(operation=args.operation, input_hashes=original, **{source_key: str(input_board)})
     if args.out:
         out = args.out.resolve()
-        if args.operation in {"eco", "ripup", "seed-open", "fabricate", "critical"}:
+        if args.operation in {"eco", "ripup", "seed-open", "route-frames", "fabricate", "critical"}:
             from .eco import check_output_location
 
             sources = [input_board, args.edited_schematic] if args.operation == "eco" else [input_board]
@@ -425,6 +440,14 @@ def _run(args, report):
         result = seed_open(input_board, out, nets=args.net, brief=brief, kicad_cli=args.kicad_cli,
                            timeout=args.timeout, drc_timeout=args.drc_timeout, step=args.step_mm,
                            max_span=args.max_span_mm, edge_clearance=args.edge_clearance_mm)
+    elif args.operation == "route-frames":
+        from .route_frames import route_frames
+
+        plan = _read_brief(args.connections, out / "connections.json", label="Local-frame links")
+        brief = _read_brief(args.brief, out / "brief.json")
+        result = route_frames(input_board, out, plan=plan, brief=brief, kicad_cli=args.kicad_cli,
+                              timeout=args.timeout, drc_timeout=args.drc_timeout,
+                              max_span=args.max_span_mm, edge_clearance=args.edge_clearance_mm)
     elif args.operation == "fabricate":
         from .assembly import read_assembly_bom
         from .fabrication import fabricate
@@ -509,7 +532,8 @@ def _run(args, report):
                 _load_board(board)
                 verification = verify(board, kicad_cli=args.kicad_cli, output_dir=out / "check",
                                       timeout=args.drc_timeout,
-                                      critical_checks=brief.get("critical") if brief is not None else None)
+                                      critical_checks=brief.get("critical") if brief is not None else None,
+                                      routing_quality=brief.get("routing_quality") if brief is not None else None)
                 mechanical = _mechanical(board, brief, out / "mechanical.json") if brief is not None else None
                 result = {
                     "status": (
@@ -530,7 +554,7 @@ def _fields(report, *names):
 
 def _compact_check(check):
     return _fields(check, "status", "board", "violations", "unconnected", "parity",
-                   "drc", "drc_log", "report", "critical")
+                   "drc", "drc_log", "report", "critical", "routing_quality")
 
 
 def _compact_attempt(attempt):
@@ -583,7 +607,8 @@ def main():
             return keyboard(argv[1:])
         args = _parse_args(argv)
         if args.operation == "schema":
-            name = {"placement": "brief.schema.json", "eco": "eco.schema.json"}[args.kind]
+            name = {"placement": "brief.schema.json", "eco": "eco.schema.json",
+                    "route-frames": "route-frames.schema.json"}[args.kind]
             schema = Path(__file__).with_name(name).read_text(encoding="utf-8")
             json.loads(schema)
             print(schema.rstrip())

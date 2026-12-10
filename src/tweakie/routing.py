@@ -21,6 +21,7 @@ _STRATEGIES = {"default", "reverse-directions"}
 _PROGRESS = re.compile(r"^(pass-)?checkpoint pass=(\d+) incomplete=(\d+)$")
 _DANGLING = {"via_dangling", "track_dangling"}
 _CLEARANCE_RETRY_GUARD_UM = 5
+_QUALITY_REVISION = "KiCad connections are closed, but declared routing quality limits need revision"
 
 
 def _run(command, cwd, log, timeout):
@@ -61,17 +62,34 @@ def _artifact_worker(action, board, artifact, report, cwd, timeout, *, output=No
     return json.loads(report.read_text(encoding="utf-8"))
 
 
-def _checked_baseline(board, baseline, kicad_cli, out, timeout):
-    if baseline is None:
-        return verify(board, kicad_cli=kicad_cli, output_dir=out / "baseline", timeout=timeout)
-    if (baseline["hashes"]["project_files"] != project_hashes(board)
-            or baseline["hashes"]["drc"] != sha256(Path(baseline["drc"]))):
-        raise ValueError("The supplied baseline verification does not match the input project")
-    return baseline
+def _quality_matches(cached, routing_quality):
+    if cached is None or routing_quality is None:
+        return cached is None and routing_quality is None
+    try:
+        checks = Path(cached["checks"])
+        report = Path(cached["report"])
+        if sha256(checks) != cached["checks_sha256"] or sha256(report) != cached["report_sha256"]:
+            return False
+        return (json.dumps(json.loads(checks.read_text(encoding="utf-8")), sort_keys=True)
+                == json.dumps(routing_quality, sort_keys=True))
+    except (OSError, KeyError, TypeError, ValueError):
+        return False
+
+
+def _checked_baseline(board, baseline, kicad_cli, out, timeout, *, routing_quality=None):
+    if baseline is not None:
+        if (baseline["hashes"]["project_files"] != project_hashes(board)
+                or baseline["hashes"]["drc"] != sha256(Path(baseline["drc"]))):
+            raise ValueError("The supplied baseline verification does not match the input project")
+        if _quality_matches(baseline.get("routing_quality"), routing_quality):
+            return baseline
+    return verify(board, kicad_cli=kicad_cli, output_dir=out / "baseline", timeout=timeout,
+                  routing_quality=routing_quality)
 
 
 def _score(result):
-    return result["parity"], result["violations"], result["unconnected"]
+    return (result["parity"], result["violations"], result["unconnected"],
+            result.get("routing_quality", {}).get("status") == "incomplete")
 
 
 def clearance_retry_guard(backend):
@@ -102,13 +120,14 @@ def _checkpoints(job, log):
     return ordered
 
 
-def _check_import(source, ses, session, kicad_cli, remaining, protected_files):
+def _check_import(source, ses, session, kicad_cli, remaining, protected_files, *, routing_quality=None):
     seen = []
     candidate = copy_project(source, session)
     evidence_path = session / "import.json"
     imported = _artifact_worker("import", source, ses, evidence_path, session, remaining(),
                                 output=candidate)
-    checked = verify(candidate, kicad_cli=kicad_cli, output_dir=session, timeout=remaining())
+    checked = verify(candidate, kicad_cli=kicad_cli, output_dir=session, timeout=remaining(),
+                     routing_quality=routing_quality)
     check_project(candidate, protected_files)
     seen.append({**imported, "verification": checked})
     for pass_no in range(1, 4):
@@ -121,7 +140,8 @@ def _check_import(source, ses, session, kicad_cli, remaining, protected_files):
         try:
             removed = _artifact_worker("prune", candidate, evidence_path, next_path, work,
                                        remaining(), output=pruned, drc=checked["drc"])
-            rechecked = verify(pruned, kicad_cli=kicad_cli, output_dir=work, timeout=remaining())
+            rechecked = verify(pruned, kicad_cli=kicad_cli, output_dir=work, timeout=remaining(),
+                               routing_quality=routing_quality)
         except (RuntimeError, TimeoutError) as error:
             seen.append({"error": str(error), "stage": "stub_cleanup"})
             break
@@ -142,16 +162,24 @@ def _publish_check(checked, out, board):
     report = out / "verification.json"
     evidence = {**checked, "board": str(board), "drc": str(out / "drc.json"),
                 "drc_log": str(out / "drc.log"), "report": str(report)}
+    if "routing_quality" in checked:
+        quality = dict(checked["routing_quality"])
+        for key, name in (("checks", "routing-quality-checks.json"), ("report", "routing-quality.json")):
+            shutil.copyfile(quality[key], out / name)
+            quality[key] = str(out / name)
+        evidence["routing_quality"] = quality
     write_json(report, evidence)
     return evidence
 
 
 def route_board(board_path, output_dir, *, kicad_cli, freerouting_jar=None, java="java",
-                timeout=120, max_passes=20, strategy="default", baseline=None, clearance_guard_um=0):
+                timeout=120, max_passes=20, strategy="default", baseline=None, clearance_guard_um=0,
+                routing_quality=None):
     """Route ordinary nets and publish the best checked board in a fresh directory.
 
     The wall-clock timeout covers native execution including verification.
     Existing straight segments and through vias are fixed for open-net repair.
+    Optional routing quality limits gate completion after native checks.
     """
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("Routing timeout must be a positive finite number")
@@ -171,7 +199,8 @@ def route_board(board_path, output_dir, *, kicad_cli, freerouting_jar=None, java
     out = Path(output_dir).resolve()
     published = copy_project(board_path, out)
     protected_files = project_hashes(published, include_board=False)
-    initial = _checked_baseline(published, baseline, kicad_cli, out, remaining())
+    initial = _checked_baseline(published, baseline, kicad_cli, out, remaining(),
+                                routing_quality=routing_quality)
     check_project(published, protected_files)
     best = initial
     best_candidate = "baseline"
@@ -181,7 +210,8 @@ def route_board(board_path, output_dir, *, kicad_cli, freerouting_jar=None, java
     export = None
     log = None
 
-    if backend_status is None and (initial["parity"] or initial["violations"]):
+    if backend_status is None and (initial["parity"] or initial["violations"]
+                                   or (routing_quality is not None and not initial["unconnected"])):
         backend_status = "input_needs_revision"
     if backend_status is None:
         jar = Path(freerouting_jar or os.environ.get("FREEROUTING_JAR") or _DEFAULT_JAR).resolve()
@@ -214,7 +244,8 @@ def route_board(board_path, output_dir, *, kicad_cli, freerouting_jar=None, java
                     session = job / f"checked-{number:02d}"
                     try:
                         checked, imported, history = _check_import(
-                            published, ses, session, kicad_cli, remaining, protected_files)
+                            published, ses, session, kicad_cli, remaining, protected_files,
+                            routing_quality=routing_quality)
                     except (RuntimeError, TimeoutError) as error:
                         attempts.append({"session": str(ses), **progress, "error": str(error)})
                         continue
@@ -251,5 +282,8 @@ def route_board(board_path, output_dir, *, kicad_cli, freerouting_jar=None, java
         "checked_candidates": attempts,
         "verification": evidence,
     }
+    if (not any(_score(evidence)[:3])
+            and evidence.get("routing_quality", {}).get("status") == "incomplete"):
+        report["detail"] = _QUALITY_REVISION
     write_json(out / "routing.json", report)
     return report

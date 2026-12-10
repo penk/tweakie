@@ -108,9 +108,13 @@ def checked_object(value, label, allowed):
 def placement_brief(value):
     brief = checked_object(value, "placement brief",
                            ("anchors", "windows", "relative", "free", "protected", "keycaps",
-                            "attachments", "break_lines", "pcb_openings", "critical"))
+                            "attachments", "break_lines", "pcb_openings", "critical", "routing_quality"))
     if "critical" in brief:
         object_value(brief["critical"], "critical")
+    if "routing_quality" in brief:
+        from .routing_quality import validate
+
+        validate(brief["routing_quality"])
     return brief
 
 
