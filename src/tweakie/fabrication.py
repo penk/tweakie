@@ -12,8 +12,9 @@ from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZipFile
 
-from .gerber_spacing import DEFAULT_SPACING_MM, check_copper_archive
+from .gerber_spacing import check_copper_archive
 from .population import export_netlist, read_netlist
+from .profile_workflow import copper_options, profile_passes, selected_profile
 from .project import check_project, copy_project, project_hashes, sha256, write_json
 from .verification import verify
 
@@ -165,13 +166,14 @@ def _artifact_inventory(staged, destination):
 
 
 def fabricate(board_path, brief, parts, out, *, kicad_cli, plugin_dir=None, timeout=60, drc_timeout=30,
-              assembly_scope=None, min_spacing_mm=DEFAULT_SPACING_MM):
+              assembly_scope=None, min_spacing_mm=None, fab_profile=None):
     """Stage, verify, plot and reconcile the handoff without altering the input."""
     import pcbnew as pcb
 
     from .assembly import prepare_assembly, verify_assembly
     from .placement import inspect
 
+    process = selected_profile(board_path, fab_profile)
     original = project_hashes(board_path)
     report_path = out / "fabrication.json"
     staged = copy_project(board_path, out / "project")
@@ -179,7 +181,8 @@ def fabricate(board_path, brief, parts, out, *, kicad_cli, plugin_dir=None, time
     try:
         electrical = verify(staged, kicad_cli=kicad_cli, output_dir=out / "check", timeout=drc_timeout,
                             critical_checks=brief.get("critical") if brief is not None else None,
-                            routing_quality=brief.get("routing_quality") if brief is not None else None)
+                            routing_quality=brief.get("routing_quality") if brief is not None else None,
+                            fab_profile=fab_profile)
         board = pcb.LoadBoard(str(staged))
         if board is None or not list(board.GetFootprints()):
             raise ValueError(f"Fabrication requires a populated native PCB: {board_path}")
@@ -190,10 +193,16 @@ def fabricate(board_path, brief, parts, out, *, kicad_cli, plugin_dir=None, time
         if mechanical is not None:
             write_json(out / "mechanical.json", mechanical)
             summary["mechanical"] = str(out / "mechanical.json")
+        if process is not None:
+            summary["fab_profile"] = process.as_dict()
+            if electrical.get("fab_profile", {}).get("profile") != process.slug:
+                raise RuntimeError("Selected fabrication profile has no matching native verification receipt")
         if electrical["status"] != "complete" or (mechanical is not None and not (
             mechanical["passes_geometry"] and mechanical["passes_required_coverage"]
-        )):
-            summary["detail"] = "Resolve the checked electrical or mechanical findings before fabrication"
+        )) or not profile_passes(electrical):
+            summary["detail"] = ("Resolve the native fabrication profile findings before plotting"
+                                 if not profile_passes(electrical) else
+                                 "Resolve the checked electrical or mechanical findings before fabrication")
             write_json(report_path, summary)
             return summary
 
@@ -234,12 +243,19 @@ def fabricate(board_path, brief, parts, out, *, kicad_cli, plugin_dir=None, time
             ready.mkdir()
             release_archive = ready / "gerbers.zip"
             shutil.copyfile(archive, release_archive)
-            spacing = check_copper_archive(release_archive, min_spacing_mm=min_spacing_mm,
-                                           expected_layers=board.GetCopperLayerCount())
+            spacing = check_copper_archive(release_archive, **copper_options(
+                process, min_spacing_mm, board.GetCopperLayerCount()))
+            if process is not None:
+                spacing["fab_profile"] = process.as_dict()
             spacing_path = out / "copper-spacing.json"
             write_json(spacing_path, spacing)
             summary["copper_spacing"] = {"status": spacing["status"], "report": str(spacing_path),
                                          "archive_sha256": spacing["archive_sha256"]}
+            if process is not None:
+                same_net = spacing.get("same_net_track_spacing", {"status": "unverified"})
+                summary["copper_spacing"]["same_net_track_spacing"] = {
+                    key: same_net[key] for key in ("status", "minimum_spacing_mm") if key in same_net
+                }
             evidence = {
                 "source_project_hashes": original, "before_overlay_sha256": before_overlay,
                 "export_board_sha256": export_hashes[export_board.name],
@@ -247,7 +263,7 @@ def fabricate(board_path, brief, parts, out, *, kicad_cli, plugin_dir=None, time
                 "archive": {"plugin_filename": archive.name, **archive_report},
                 "toolkit": {"path": str(plugin), "hashes": plugin_hashes, **tool},
             }
-            if spacing["status"] != "pass":
+            if spacing["status"] != "pass" or (process is not None and same_net["status"] != "pass"):
                 summary["detail"] = "Copper spacing did not pass. See copper-spacing.json for layer findings."
                 write_json(report_path, {**summary, **evidence})
                 return summary

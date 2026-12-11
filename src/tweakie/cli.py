@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 from .feedback import routing_feedback
+from .profile_workflow import profile_passes
 from .project import check_project, copy_project, project_hashes, sha256, write_json
 from .verification import verify
 
@@ -49,17 +50,15 @@ def _positive_number(value):
 def _copper_options(command):
     spacing = command.add_mutually_exclusive_group()
     spacing.add_argument("--min-spacing-mm", type=_positive_number,
-                         help="Order's physical copper spacing floor in mm (default 0.0889 mm).")
+                         help="Order's physical copper spacing floor in mm (0.0889 mm without a profile).")
     spacing.add_argument("--min-spacing-mil", type=_positive_number,
-                         help="Order's physical copper spacing floor in mil (default 3.5 mil).")
+                         help="Order's physical copper spacing floor in mil (3.5 mil without a profile).")
 
 
 def _spacing_mm(args):
-    from .gerber_spacing import DEFAULT_SPACING_MM
-
     if args.min_spacing_mil is not None:
         return args.min_spacing_mil * 0.0254
-    return DEFAULT_SPACING_MM if args.min_spacing_mm is None else args.min_spacing_mm
+    return args.min_spacing_mm
 
 
 def _parse_args(argv):
@@ -67,6 +66,14 @@ def _parse_args(argv):
     commands = parser.add_subparsers(dest="operation", required=True)
     schema = commands.add_parser("schema", help="Print a Tweakie JSON Schema.")
     schema.add_argument("--kind", choices=("placement", "eco", "route-frames", "straighten"), default="placement")
+    catalog = commands.add_parser("fab-profiles", help="List fabrication profiles or show one by slug.")
+    catalog.add_argument("slug", metavar="PROFILE", nargs="?")
+    stage = commands.add_parser("fab-stage", help="Stage a native project with additive fabrication rules.")
+    stage.add_argument("board", metavar="BOARD", type=Path)
+    stage.add_argument("--fab-profile", metavar="PROFILE", required=True)
+    stage.add_argument("--out", type=Path, required=True, help="New run directory.")
+    stage.add_argument("--kicad-cli", default=os.environ.get("KICAD_CLI"))
+    stage.add_argument("--drc-timeout", type=_positive_int, default=30)
     commands.add_parser("keyboard", help="Generate projects with the optional keyboard adapter.")
     populate = commands.add_parser("populate", help="Build a fresh board from a KiCad schematic.")
     populate.add_argument("board", metavar="SCHEMATIC", type=Path)
@@ -139,12 +146,14 @@ def _parse_args(argv):
     fabrication.add_argument("--kicad-cli", default=os.environ.get("KICAD_CLI"))
     fabrication.add_argument("--drc-timeout", type=_positive_int, default=30)
     fabrication.add_argument("--timeout", type=_positive_int, default=60, help="Toolkit export timeout in seconds.")
+    fabrication.add_argument("--fab-profile", metavar="PROFILE", help="Order process slug from fab-profiles.")
     _copper_options(fabrication)
     copper = commands.add_parser("check-copper", help="Check the physical copper spacing in a Gerber ZIP.")
     copper.add_argument("archive", metavar="ARCHIVE.zip", type=Path)
     copper.add_argument("--out", type=Path, required=True, help="JSON report file.")
     copper.add_argument("--copper-layers", type=_positive_int, metavar="COUNT",
                         help="Expected stack size for artwork without Gerber X2 or a job manifest.")
+    copper.add_argument("--fab-profile", metavar="PROFILE", help="Order process slug from fab-profiles.")
     _copper_options(copper)
     critical = commands.add_parser("critical", help="Measure specified copper paths, reference planes and protection.")
     critical.add_argument("board", metavar="BOARD", type=Path)
@@ -169,6 +178,8 @@ def _parse_args(argv):
             command.add_argument("--kicad-cli", default=os.environ.get("KICAD_CLI"),
                                  help="KiCad CLI matching the Python bindings.")
             command.add_argument("--drc-timeout", type=_positive_int, default=30)
+            if operation == "verify":
+                command.add_argument("--fab-profile", metavar="PROFILE", help="Order process slug from fab-profiles.")
         else:
             scope = command.add_mutually_exclusive_group()
             scope.add_argument("--footprint", help="Inspect one footprint's embedded geometry and library.")
@@ -317,7 +328,8 @@ def _place(args, board, brief, out, original):
     verification = verify(candidate, kicad_cli=args.kicad_cli, output_dir=out / "check",
                           timeout=args.drc_timeout)
     mechanical = _mechanical(candidate, brief, out / "mechanical.json")
-    passed = not (verification["violations"] or verification["parity"]) and _passes_mechanical(mechanical)
+    passed = (not (verification["violations"] or verification["parity"]) and _passes_mechanical(mechanical)
+              and profile_passes(verification))
     return {
         "status": "complete" if passed else "incomplete",
         "board": str(candidate),
@@ -343,7 +355,9 @@ def _route(args, board, brief, out, baseline=None):
         "mechanical": mechanical,
     }
     attempts = []
-    if baseline["parity"] or baseline["violations"] or not passed:
+    if not profile_passes(baseline):
+        best["detail"] = "Input native fabrication profile findings need revision before routing"
+    elif baseline["parity"] or baseline["violations"] or not passed:
         best["detail"] = "Input placement or schematic parity needs revision before routing"
     elif baseline["unconnected"]:
         from .routing import clearance_retry_guard, route_board
@@ -380,7 +394,7 @@ def _route(args, board, brief, out, baseline=None):
                 best = record
                 break
             checked = best["verification"]
-            if (passed and not (verification["parity"] or verification["violations"])
+            if (passed and profile_passes(verification) and not (verification["parity"] or verification["violations"])
                     and verification["unconnected"] < checked["unconnected"]):
                 best = record
                 if not verification["unconnected"] and not quality_args:
@@ -448,7 +462,8 @@ def _run(args, report):
     report.update(operation=args.operation, input_hashes=original, **{source_key: str(input_board)})
     if args.out:
         out = args.out.resolve()
-        if args.operation in {"eco", "ripup", "seed-open", "route-frames", "straighten", "fabricate", "critical"}:
+        if args.operation in {"eco", "ripup", "seed-open", "route-frames", "straighten", "fabricate", "critical",
+                              "fab-stage"}:
             from .eco import check_output_location
 
             sources = [input_board, args.edited_schematic] if args.operation == "eco" else [input_board]
@@ -461,7 +476,12 @@ def _run(args, report):
     if args.operation != "inspect":
         args.kicad_cli = _kicad_cli(args.kicad_cli)
         report["kicad_version"] = _kicad_version(args.kicad_cli, args.drc_timeout)
-    if args.operation == "eco":
+    if args.operation == "fab-stage":
+        from .profile_workflow import stage_project
+
+        result = stage_project(input_board, args.fab_profile, out=out, kicad_cli=args.kicad_cli,
+                               timeout=args.drc_timeout)
+    elif args.operation == "eco":
         from .eco import apply_eco
 
         report["edited_schematic"] = str(args.edited_schematic.resolve(strict=True))
@@ -516,7 +536,7 @@ def _run(args, report):
             scope = read_assembly_bom(requested, args.assembly_side)
         result = fabricate(input_board, brief, parts, out, kicad_cli=args.kicad_cli,
                            plugin_dir=args.plugin_dir, timeout=args.timeout, drc_timeout=args.drc_timeout,
-                           assembly_scope=scope, min_spacing_mm=_spacing_mm(args))
+                           assembly_scope=scope, min_spacing_mm=_spacing_mm(args), fab_profile=args.fab_profile)
     elif args.operation == "critical":
         checks = _read_brief(args.checks, label="Critical checks")
         board = copy_project(input_board, out / "project")
@@ -588,7 +608,8 @@ def _run(args, report):
                 verification = verify(board, kicad_cli=args.kicad_cli, output_dir=out / "check",
                                       timeout=args.drc_timeout,
                                       critical_checks=brief.get("critical") if brief is not None else None,
-                                      routing_quality=brief.get("routing_quality") if brief is not None else None)
+                                      routing_quality=brief.get("routing_quality") if brief is not None else None,
+                                      fab_profile=args.fab_profile)
                 mechanical = _mechanical(board, brief, out / "mechanical.json") if brief is not None else None
                 result = {
                     "status": (
@@ -609,7 +630,7 @@ def _fields(report, *names):
 
 def _compact_check(check):
     return _fields(check, "status", "board", "violations", "unconnected", "parity",
-                   "drc", "drc_log", "report", "critical", "routing_quality")
+                   "drc", "drc_log", "report", "critical", "routing_quality", "fab_profile")
 
 
 def _compact_attempt(attempt):
@@ -623,9 +644,11 @@ def _compact_attempt(attempt):
 
 def _compact_report(report):
     result = {key: value for key, value in report.items()
-              if key not in {"baseline", "backend", "attempts", "revisions", "verification"}}
+              if key not in {"baseline", "backend", "attempts", "revisions", "verification", "source_verification"}}
     if "verification" in report:
         result["verification"] = _compact_check(report["verification"])
+    if "source_verification" in report:
+        result["source_verification"] = _compact_check(report["source_verification"])
     if isinstance(report.get("population"), dict):
         result["population"] = _fields(
             report["population"], "status", "board", "population", "components",
@@ -661,6 +684,15 @@ def main():
 
             return keyboard(argv[1:])
         args = _parse_args(argv)
+        if args.operation == "fab-profiles":
+            from .fab_profiles import get_profile, list_profiles
+
+            if args.slug is None:
+                catalog = {"profiles": [profile.as_dict() for profile in list_profiles()]}
+            else:
+                catalog = {"profile": get_profile(args.slug).as_dict()}
+            print(json.dumps({"status": "complete", **catalog}, allow_nan=False))
+            return 0
         if args.operation == "schema":
             name = {"placement": "brief.schema.json", "eco": "eco.schema.json",
                     "route-frames": "route-frames.schema.json", "straighten": "straighten.schema.json"}[args.kind]
@@ -670,15 +702,26 @@ def main():
             return 0
         if args.operation == "check-copper":
             from .gerber_spacing import check_copper_archive
+            from .profile_workflow import copper_options
 
             archive, output = args.archive.resolve(), args.out.resolve()
             if output == archive:
                 raise ValueError("Copper report cannot overwrite the Gerber archive")
-            audit = check_copper_archive(archive, min_spacing_mm=_spacing_mm(args),
-                                         expected_layers=args.copper_layers)
+            profile = None
+            if args.fab_profile is not None:
+                from .fab_profiles import get_profile
+
+                profile = get_profile(args.fab_profile)
+            audit = check_copper_archive(archive, **copper_options(profile, _spacing_mm(args), args.copper_layers))
+            if profile is not None:
+                audit["fab_profile"] = profile.as_dict()
             write_json(output, audit)
-            print(json.dumps({"status": audit["status"], "report": str(output),
-                              "archive_sha256": audit["archive_sha256"], "issues": audit["issues"]}))
+            result = {"status": audit["status"], "report": str(output), "archive_sha256": audit["archive_sha256"],
+                      "issues": audit["issues"]}
+            if profile is not None:
+                result["fab_profile"] = profile.slug
+                result["same_net_track_spacing"] = _fields(audit["same_net_track_spacing"], "status", "minimum_spacing_mm")
+            print(json.dumps(result))
             return 0 if audit["status"] == "pass" else 2
         # Native Python bindings may write directly to fd 1.
         os.dup2(2, 1)

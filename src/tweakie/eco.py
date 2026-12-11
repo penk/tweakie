@@ -11,8 +11,10 @@ from tempfile import TemporaryDirectory
 
 from .copper import remove_copper
 from .population import _footprint_sources, _set_footprint, export_netlist, read_netlist
+from .profile_workflow import profile_passes
 from .project import (
-    _project_layout, check_project, copy_project, project_hashes, read_library_table, sha256, write_json,
+    FAB_PROFILE_SUFFIX, _project_layout, check_project, copy_project, project_hashes, read_library_table, sha256,
+    write_json,
 )
 from .verification import verify
 
@@ -278,7 +280,7 @@ def _table_additions(edited, table, retained):
 
 
 def _overlay_edited_project(board, edited, original, changed):
-    settings = {board.with_suffix(suffix).name for suffix in (".kicad_pro", ".kicad_dru")}
+    settings = {board.with_suffix(suffix).name for suffix in (".kicad_pro", ".kicad_dru", FAB_PROFILE_SUFFIX)}
     different = sorted(name for name in settings if original.get(name) != changed.get(name))
     if different:
         raise ValueError(f"ECO cannot change baseline project settings or custom rules: {', '.join(different)}")
@@ -436,6 +438,8 @@ def apply_eco(board_path, edited, brief, out, *, kicad_cli, timeout=30, changes=
                 raise ValueError("An added schematic reference conflicts with a board-only footprint")
             baseline = verify(baseline_path, kicad_cli=kicad_cli, output_dir=out / "baseline-check",
                               timeout=timeout)
+            if not profile_passes(baseline):
+                raise ValueError(f"ECO baseline fails its native fabrication profile. See {baseline['fab_profile']['report']}")
             if baseline["violations"] or baseline["parity"]:
                 raise ValueError(f"ECO baseline must have zero DRC violations and schematic parity differences. See {baseline['drc']}")
             preserved = scratch / "preserved.kicad_pcb"
@@ -502,7 +506,7 @@ def apply_eco(board_path, edited, brief, out, *, kicad_cli, timeout=30, changes=
             candidate = copy_project(work_path, out / "project")
             check_project(candidate, project_hashes(work_path), include_board=True)
             check = verify(candidate, kicad_cli=kicad_cli, output_dir=out / "check", timeout=timeout)
-            passed = (not check["violations"] and not check["parity"] and mechanical["passes_geometry"]
+            passed = (profile_passes(check) and not check["violations"] and not check["parity"] and mechanical["passes_geometry"]
                       and mechanical["passes_required_coverage"])
             summary = {
                 "status": "complete" if passed and not check["unconnected"] else "incomplete",

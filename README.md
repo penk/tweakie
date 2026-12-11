@@ -50,6 +50,26 @@ The default spacing floor is 3.5 mil (0.0889 mm). Set `--min-spacing-mm` or `--m
 
 The checker supports flat ZIPs of positive RS-274X copper with KiCad-style regions and common flash and stroke apertures. It checks copper spacing and exposed slots only. Fabrication rules for minimum copper width, acid traps, solder mask, drill clearances and process-wide DFM still need their own checks.
 
+### Fabrication profiles
+
+Choose the board's purchase process from the offline catalog. Each profile lists its source, stack, limits and manual checks. See the [fabrication profile notice](NOTICE.fabrication.md) for the official capabilities table, covered rules and advisory treatment.
+
+```sh
+./tweakie fab-profiles
+./tweakie fab-profiles jlcpcb-4l-1oz-0.5oz
+./tweakie verify board.kicad_pcb --fab-profile jlcpcb-4l-1oz-0.5oz --out runs/early-check
+./tweakie fab-stage board.kicad_pcb --fab-profile jlcpcb-4l-1oz-0.5oz --out runs/profile-stage
+./tweakie route runs/profile-stage/project/board.kicad_pcb --out runs/profile-route
+./tweakie fabricate board.kicad_pcb --fab-profile jlcpcb-4l-1oz-0.5oz --out runs/profile-order
+./tweakie check-copper order.zip --fab-profile jlcpcb-4l-1oz-0.5oz --out order-copper.json
+```
+
+`verify` runs the saved KiCad rules and an independent native process check for track width, copper edge spacing and covered hole, slot and via constraints. The profile report keeps separate counts and exact native findings. Layer-count and authored copper-weight mismatches block the check. When a board omits its copper weights, the selected process supplies the intended order weights, recorded as an order declaration. Native verification marks plotted checks as deferred.
+
+`fab-stage` saves an editable copy with additive native minimums. It keeps existing stricter minimums, custom rules and PCB geometry. A result can have `editable_project_ready: true` and ordinary open nets to route. Keep the `<board>.tweakie-fab.json` binding alongside the copied project. Tweakie preserves it and automatically applies the selected process during routing, verification and fabrication. A single `verify --fab-profile` run leaves the input unbound.
+
+At release, the selected process adds per-layer copper spacing and a separate 0.25 mm rule for exposed gaps between same-net tracks. The same-net rule uses net attributes from the plotted copper. Missing attributes required for the measurement block release. An explicit `--min-spacing-mm` or `--min-spacing-mil` can tighten each layer floor. `fabricate` publishes only after its native checks and final Gerber audit pass. The catalog also records checks that need separate review, including solder mask, silkscreen and process exceptions.
+
 Look for `status: complete` in `runs/first-check/run.json`, with zero rule violations, open connections and schematic parity findings. KiCad’s full DRC report is in `runs/first-check/check/drc.json`. Use a fresh output directory when you run it again.
 
 The fixture passes with KiCad 8.0.9 and 10.0.5 on macOS. Autorouting also needs a Java 21 JDK and Freerouting 2.1.0.

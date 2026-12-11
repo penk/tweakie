@@ -115,7 +115,8 @@ def _probe_custom_rules(board, custom_rules, kicad_cli, out, timeout):
     return {"report": str(drc_path), "log": str(log_path), "rules_sha256": sha256(custom_rules)}
 
 
-def verify(board_path, *, kicad_cli, output_dir, timeout=30, critical_checks=None, routing_quality=None):
+def verify_saved_board(board_path, *, kicad_cli, output_dir, timeout=30, critical_checks=None, routing_quality=None):
+    """Run the saved project's original checks, without a fabrication profile pass."""
     deadline = time.monotonic() + timeout
     board_path = board_path.resolve(strict=True)
     output_dir = output_dir.resolve()
@@ -220,3 +221,24 @@ def verify(board_path, *, kicad_cli, output_dir, timeout=30, critical_checks=Non
             summary["status"] = "incomplete"
     write_json(Path(summary["report"]), summary)
     return summary
+
+
+def verify(board_path, *, kicad_cli, output_dir, timeout=30, critical_checks=None, routing_quality=None,
+           fab_profile=None):
+    """Require both the saved rules and any selected or project-bound fabrication profile."""
+    from .profile_workflow import selected_profile
+
+    profile = selected_profile(board_path, fab_profile)
+    start = time.monotonic()
+    result = verify_saved_board(board_path, kicad_cli=kicad_cli, output_dir=output_dir, timeout=timeout,
+                                critical_checks=critical_checks, routing_quality=routing_quality)
+    if profile is not None:
+        from .profile_workflow import verify_profile
+
+        result["fab_profile"] = verify_profile(board_path, profile, out=output_dir / "fab-profile",
+                                                kicad_cli=kicad_cli, timeout=timeout - (time.monotonic() - start))
+        if result["fab_profile"]["status"] != "pass":
+            result["status"] = "incomplete"
+        check_project(board_path, result["hashes"]["project_files"], include_board=True)
+        write_json(Path(result["report"]), result)
+    return result

@@ -14,6 +14,7 @@ import pcbnew as pcb
 from ._router_board import _protected_digest, _refill, load_board, save_board
 from .mechanical import LAYERED_PADS, MM, POLYGON_ERROR, board_polygon, rings
 from .placement import inspect
+from .profile_workflow import profile_passes
 from .project import check_project, copy_project, project_hashes, write_json
 from .verification import verify
 
@@ -462,8 +463,9 @@ def seed_open(source, out, *, nets, brief, kicad_cli, timeout, drc_timeout, step
     accepted = {"board": str(starting), "verification": baseline}
     report = {"nets": sorted(net_names), "baseline": baseline, "proposed": [], "blocked": [],
               "admitted": False, "preserved_copper": len(list(board.GetTracks()))}
-    if baseline["violations"] or baseline["parity"] or not mechanical:
-        report["detail"] = "Input KiCad violations, schematic parity or placement constraints need repair first"
+    if baseline["violations"] or baseline["parity"] or not mechanical or not profile_passes(baseline):
+        report["detail"] = ("Input native fabrication profile findings need repair first" if not profile_passes(baseline)
+                            else "Input KiCad violations, schematic parity or placement constraints need repair first")
     elif net_names & old_counts.keys():
         work = copy_project(starting, out / "trial")
         candidate = load_board(work)
@@ -540,7 +542,7 @@ def seed_open(source, out, *, nets, brief, kicad_cli, timeout, drc_timeout, step
                                    "regressed_critical": sorted(critical_regressed)}
             if quality is not None:
                 report["candidate"]["regressed_routing_quality"] = sorted(quality_regressed)
-            if (not native["violations"] and not native["parity"] and improved and monotonic
+            if (profile_passes(native) and not native["violations"] and not native["parity"] and improved and monotonic
                     and preserved_scope and mechanically_passed and not critical_regressed and not quality_regressed):
                 accepted = {"board": str(work), "verification": native}
                 report.update(admitted=True, added_copper_uuids=sorted(added), protected_geometry_sha256=digest)

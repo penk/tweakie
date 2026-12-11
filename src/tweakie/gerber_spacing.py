@@ -27,6 +27,9 @@ _EXTENDED = re.compile(
 _OPERATION = re.compile(r"(?:G0[123])?(?:X[+-]?\d+)?(?:Y[+-]?\d+)?"
                         r"(?:I[+-]?\d+)?(?:J[+-]?\d+)?D0[123]\*")
 _ZERO = re.compile(r"[+-]?0(?:\.0+)?")
+_LEGACY_ATTRIBUTE = re.compile(r"G04[ \t]+#@![ \t]+(T[AO]\.[^*]+|TD(?:\.[^*]+)?)\*")
+_OBJECT_ATTRIBUTE = re.compile(r"%TO(\.[^*,]+)(?:,([^*]*))?\*%")
+_DELETE_ATTRIBUTE = re.compile(r"%TD(\.[^*]+)?\*%")
 
 
 def _limit(value):
@@ -222,7 +225,34 @@ def _shape(primitive):
     raise ValueError(f"Unsupported Gerber primitive: {type(primitive).__name__}")
 
 
-def _render(artwork, name):
+def _object_attributes(artwork):
+    """Snapshot X2 state at each plotted object instead of using mutable backend attrs."""
+    current = {}
+    region = False
+    objects = []
+    for token in _TOKEN.finditer(artwork):
+        command = token[1]
+        if command == "G36*":
+            region = True
+        elif command == "G37*":
+            objects.append(("region", current.copy()))
+            region = False
+        elif not region and _OPERATION.fullmatch(command) and command.endswith(("D01*", "D03*")):
+            objects.append(("draw" if command.endswith("D01*") else "flash", current.copy()))
+        else:
+            attr = _OBJECT_ATTRIBUTE.fullmatch(command)
+            delete = _DELETE_ATTRIBUTE.fullmatch(command)
+            if attr:
+                current[attr[1]] = attr[2].split(",") if attr[2] else []
+            elif delete:
+                if delete[1] is None:
+                    current.clear()
+                else:
+                    current.pop(delete[1], None)
+    return objects
+
+
+def _render(artwork, name, *, collect_tracks=False):
     from gerbonara.apertures import CircleAperture, PolygonAperture
     from gerbonara.graphic_objects import Arc, Flash, Line, Region
     from gerbonara.rs274x import GerberFile
@@ -230,12 +260,28 @@ def _render(artwork, name):
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
 
+    from .same_net_spacing import track_from_object
+
+    # KiCad's non-X2 export retains standardized legacy attributes as comments.
+    # Decode those only for the renderer. The caller hashes the original bytes.
+    def restore_attribute(match):
+        legacy = _LEGACY_ATTRIBUTE.fullmatch(match[1])
+        return match[0] if legacy is None else match[0].replace(match[1], f"%{legacy[1]}*%", 1)
+
+    artwork = _TOKEN.sub(restore_attribute, artwork)
     _check_commands(artwork)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         gerber = GerberFile.from_string(artwork, filename=name)
+        object_attrs = _object_attributes(artwork)
+        if len(gerber.objects) != len(object_attrs):
+            raise ValueError("Could not bind Gerber attribute snapshots to the rendered objects")
+        for item, (operation, _) in zip(gerber.objects, object_attrs):
+            expected = "region" if isinstance(item, Region) else "flash" if isinstance(item, Flash) else "draw"
+            if operation != expected:
+                raise ValueError("Rendered Gerber object order disagrees with attribute snapshots")
         copper = Polygon()
-        features = []
+        features, tracks = [], []
         for dark, objects in groupby(enumerate(gerber.objects, 1), key=lambda entry: entry[1].polarity_dark):
             shapes = []
             for number, item in objects:
@@ -258,17 +304,21 @@ def _render(artwork, name):
                     raise ValueError("Plotted aperture or region has empty or invalid geometry")
                 shapes.append(image)
                 if dark:
+                    _, attrs = object_attrs[number - 1]
+                    if collect_tracks:
+                        track = track_from_object(item, number, image, attrs)
+                        if track is not None:
+                            tracks.append(track)
                     source = {"plot_object": number, "type": type(item).__name__}
-                    if isinstance(item.attrs, dict):
-                        source.update({name: item.attrs[key]
-                                       for name, key in (("net_attribute", ".N"), ("pin_attribute", ".P"))
-                                       if key in item.attrs})
+                    source.update({name: attrs[key]
+                                   for name, key in (("net_attribute", ".N"), ("pin_attribute", ".P"))
+                                   if key in attrs})
                     features.append((image, source))
             group = unary_union(shapes)
             copper = copper.union(group) if dark else copper.difference(group)
     if not copper.is_valid or copper.is_empty or copper.geom_type not in {"Polygon", "MultiPolygon"}:
         raise ValueError("Final copper image has empty, invalid or unsupported geometry")
-    return copper, features, len(gerber.objects)
+    return copper, features, len(gerber.objects), tracks
 
 
 def _shortest_span(edge_a, edge_b, start_a, direction_a, length_a, start_b, direction_b, length_b):
@@ -405,28 +455,82 @@ def _measure(copper, features, limit):
     return len(islands), findings
 
 
-def check_copper_archive(archive, *, min_spacing_mm=DEFAULT_SPACING_MM, expected_layers=None):
-    """Check every positive copper layer in one flat Gerber ZIP. Only `pass` permits release."""
+def _combined_status(values, issues=()):
+    states = set(values)
+    if "fail" in states:
+        return "fail"
+    return "pass" if states == {"pass"} and not issues else "unverified"
+
+
+def _read_archive(path, expected_layers):
+    data = path.read_bytes()
+    with ZipFile(io.BytesIO(data)) as zip_file:
+        layers = _copper_layers(zip_file, expected_layers)
+    return hashlib.sha256(data).hexdigest(), layers
+
+
+def _reference_tracks(copper, tracks, reference):
+    from .same_net_spacing import apply_net_reference
+
+    ref_name, ref_artwork = reference
+    ref_copper, _, _, ref_tracks = _render(ref_artwork.decode("utf-8-sig"), ref_name,
+                                            collect_tracks=True)
+    return apply_net_reference(copper, tracks, ref_copper, ref_tracks)
+
+
+def check_copper_archive(archive, *, min_spacing_mm=DEFAULT_SPACING_MM, expected_layers=None,
+                         layer_spacing_mm=None, same_net_track_spacing_mm=None, net_reference_archive=None):
+    """Check all plotted copper and, when selected, same-net straight track spacing."""
     from .project import sha256
+    from .same_net_spacing import check_same_net_spacing
 
     limit = _limit(min_spacing_mm)
+    layer_limits = dict(layer_spacing_mm or {})
+    if any(type(index) is not int or not 1 <= index <= 32 for index in layer_limits):
+        raise ValueError("Copper layer spacing overrides use 1-based layer ordinals")
+    layer_limits = {index: _limit(spacing) for index, spacing in layer_limits.items()}
     if expected_layers is not None and (type(expected_layers) is not int or not 2 <= expected_layers <= 32):
         raise ValueError("Expected copper layers must be an integer from 2 through 32")
+    check_tracks = same_net_track_spacing_mm is not None
+    if check_tracks:
+        same_net_track_spacing_mm = _limit(same_net_track_spacing_mm)
+    elif net_reference_archive is not None:
+        raise ValueError("A net reference requires the same-net track spacing check")
+
     path = Path(archive)
     report = {"status": "unverified", "archive_sha256": None,
               "minimum_spacing_mm": limit, "minimum_spacing_mil": round(limit / .0254, 9),
               "curve_spacing_uncertainty_mm": _GAP_ERROR_MM,
               "coordinate_system": "Gerber artwork millimeters, x right and y up",
               "copper_layers": None, "measured_layers": 0, "layers": [], "issues": []}
+    if check_tracks:
+        report["same_net_track_spacing"] = {
+            "status": "unverified", "minimum_spacing_mm": same_net_track_spacing_mm,
+        }
+
+    archive_errors = (OSError, RuntimeError, BadZipFile, KeyError, TypeError, ValueError)
     try:
+        # Keep the byte hash even when stack validation rejects the artwork.
         data = path.read_bytes()
         report["archive_sha256"] = hashlib.sha256(data).hexdigest()
         with ZipFile(io.BytesIO(data)) as zip_file:
             layers = _copper_layers(zip_file, expected_layers)
         report["copper_layers"] = len(layers)
-    except (OSError, RuntimeError, BadZipFile, KeyError, TypeError, ValueError) as exc:
+        if layer_limits and max(layer_limits) > len(layers):
+            raise ValueError("Copper layer spacing override lies outside the artwork stack")
+    except archive_errors as exc:
         report["issues"].append(f"Gerber archive coverage is unverified: {exc}")
         return report
+
+    references = {}
+    if net_reference_archive is not None:
+        reference_path = Path(net_reference_archive)
+        try:
+            digest, reference_layers = _read_archive(reference_path, len(layers))
+            references = {index: (name, artwork) for index, _, name, artwork in reference_layers}
+            report["same_net_track_spacing"]["net_reference_sha256"] = digest
+        except archive_errors as exc:
+            report["issues"].append(f"Net reference archive coverage is unverified: {exc}")
     try:
         import gerbonara
         import shapely
@@ -436,29 +540,61 @@ def check_copper_archive(archive, *, min_spacing_mm=DEFAULT_SPACING_MM, expected
     if shapely.geos_version < (3, 10, 0):
         report["issues"].append("Copper geometry backend requires GEOS 3.10 or later")
         return report
+
+    geometry_errors = (ArithmeticError, AttributeError, IndexError, KeyError, NotImplementedError,
+                       SyntaxError, TypeError, ValueError, Warning, shapely.errors.ShapelyError)
     for index, side, name, artwork in layers:
         layer = {"index": index, "side": side, "file": name, "status": "unverified",
                  "file_sha256": hashlib.sha256(artwork).hexdigest()}
+        layer_limit = layer_limits.get(index, limit)
+        if layer_spacing_mm is not None:
+            layer["minimum_spacing_mm"] = layer_limit
+        if check_tracks:
+            layer["same_net_track_spacing"] = {"status": "unverified"}
+        report["layers"].append(layer)
         try:
-            copper, features, objects = _render(artwork.decode("utf-8-sig"), name)
-            islands, findings = _measure(copper, features, limit)
-            layer.update(plot_objects=objects, connected_shapes=islands, findings=findings,
-                         status="fail" if any(item["status"] == "fail" for item in findings)
-                         else "unverified" if findings else "pass")
-            report["measured_layers"] += 1
-        except (ArithmeticError, AttributeError, IndexError, KeyError, NotImplementedError, SyntaxError,
-                TypeError, ValueError, Warning, shapely.errors.ShapelyError) as exc:
+            copper, features, objects, tracks = _render(artwork.decode("utf-8-sig"), name,
+                                                        collect_tracks=check_tracks)
+            islands, findings = _measure(copper, features, layer_limit)
+        except geometry_errors as exc:
             layer["detail"] = str(exc)
             report["issues"].append(f"Copper layer {index} ({name}) was not measurable: {exc}")
-        report["layers"].append(layer)
-    try:
-        if sha256(path) != report["archive_sha256"]:
-            report["issues"].append("Gerber archive changed while checking copper")
-    except OSError as exc:
-        report["issues"].append(f"Could not re-read the checked Gerber archive: {exc}")
-    states = {layer["status"] for layer in report["layers"]}
-    if "fail" in states:
-        report["status"] = "fail"
-    elif states == {"pass"} and not report["issues"]:
-        report["status"] = "pass"
+            continue
+        general = _combined_status(item["status"] for item in findings) if findings else "pass"
+        layer.update(plot_objects=objects, connected_shapes=islands, findings=findings, status=general)
+        report["measured_layers"] += 1
+        if not check_tracks:
+            continue
+        layer["general_spacing_status"] = general
+        try:
+            direct = sum(track.net is not None for track in tracks)
+            if index in references:
+                tracks = _reference_tracks(copper, tracks, references[index])
+            same_net = check_same_net_spacing(copper, tracks, same_net_track_spacing_mm)
+            same_net.update(direct_net_labels=direct,
+                            companion_net_labels=sum(track.net is not None for track in tracks) - direct)
+            if index in references:
+                ref_name, ref_artwork = references[index]
+                same_net["net_reference_layer"] = {"file": ref_name,
+                                                   "file_sha256": hashlib.sha256(ref_artwork).hexdigest()}
+        except geometry_errors as exc:
+            same_net = {"status": "unverified", "detail": str(exc)}
+            report["issues"].append(f"Same-net track spacing on layer {index} ({name}) is unverified: {exc}")
+        layer["same_net_track_spacing"] = same_net
+        layer["status"] = _combined_status((general, same_net["status"]))
+
+    zipped = [(path, report["archive_sha256"], "Gerber archive")]
+    if references:
+        zipped.append((reference_path, report["same_net_track_spacing"]["net_reference_sha256"],
+                       "Net reference archive"))
+    for source, digest, label in zipped:
+        try:
+            if sha256(source) != digest:
+                report["issues"].append(f"{label} changed while checking copper")
+        except OSError as exc:
+            report["issues"].append(f"Could not re-read the checked {label.lower()}: {exc}")
+    report["status"] = _combined_status((layer["status"] for layer in report["layers"]), report["issues"])
+    if check_tracks:
+        report["same_net_track_spacing"]["status"] = _combined_status(
+            (layer["same_net_track_spacing"]["status"] for layer in report["layers"]), report["issues"])
     return report

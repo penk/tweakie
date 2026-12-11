@@ -11,6 +11,7 @@ import pcbnew as pcb
 
 from ._router_board import _protected_digest, _refill, load_board, save_board
 from .mechanical import MM
+from .profile_workflow import profile_passes
 from .project import check_project, copy_project, project_hashes, sha256, write_json
 from .route_frames import (
     _ANGLE_TOLERANCE, _angle, _axis_error, _connected_ids, _exact_keys, _mixed_bends,
@@ -259,7 +260,7 @@ def _prepare(path, board):
 
 
 def _native_gate(reference, checked):
-    return (not checked["violations"] and not checked["parity"]
+    return (profile_passes(checked) and not checked["violations"] and not checked["parity"]
             and checked["unconnected"] == reference["unconnected"]
             and all(checked.get(key, {}).get("status", "complete") == "complete"
                     for key in ("critical", "routing_quality")))

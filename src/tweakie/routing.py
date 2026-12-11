@@ -11,6 +11,7 @@ import sys
 import time
 from pathlib import Path
 
+from .profile_workflow import profile_cache_matches, profile_passes
 from .project import check_project, copy_project, project_hashes, sha256, write_json
 from .verification import verify
 
@@ -81,7 +82,8 @@ def _checked_baseline(board, baseline, kicad_cli, out, timeout, *, routing_quali
         if (baseline["hashes"]["project_files"] != project_hashes(board)
                 or baseline["hashes"]["drc"] != sha256(Path(baseline["drc"]))):
             raise ValueError("The supplied baseline verification does not match the input project")
-        if _quality_matches(baseline.get("routing_quality"), routing_quality):
+        if (_quality_matches(baseline.get("routing_quality"), routing_quality)
+                and profile_cache_matches(board, baseline.get("fab_profile"))):
             return baseline
     return verify(board, kicad_cli=kicad_cli, output_dir=out / "baseline", timeout=timeout,
                   routing_quality=routing_quality)
@@ -146,7 +148,7 @@ def _check_import(source, ses, session, kicad_cli, remaining, protected_files, *
             seen.append({"error": str(error), "stage": "stub_cleanup"})
             break
         check_project(pruned, protected_files)
-        improved = (not rechecked["parity"] and rechecked["violations"] < checked["violations"]
+        improved = (profile_passes(rechecked) and not rechecked["parity"] and rechecked["violations"] < checked["violations"]
                     and rechecked["unconnected"] <= checked["unconnected"])
         seen.append({**removed, "verification": rechecked, "accepted_cleanup": improved})
         if not improved:
@@ -210,7 +212,7 @@ def route_board(board_path, output_dir, *, kicad_cli, freerouting_jar=None, java
     export = None
     log = None
 
-    if backend_status is None and (initial["parity"] or initial["violations"]
+    if backend_status is None and (initial["parity"] or initial["violations"] or not profile_passes(initial)
                                    or (routing_quality is not None and not initial["unconnected"])):
         backend_status = "input_needs_revision"
     if backend_status is None:
@@ -251,7 +253,7 @@ def route_board(board_path, output_dir, *, kicad_cli, freerouting_jar=None, java
                         continue
                     attempts.append({"session": str(ses), **progress, **imported, "verification": checked,
                                      "checks": history})
-                    if _score(checked) < _score(best):
+                    if profile_passes(checked) and _score(checked) < _score(best):
                         best = checked
                         best_candidate = ses.name
                         copper = imported

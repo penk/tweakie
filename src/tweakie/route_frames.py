@@ -11,6 +11,7 @@ import pcbnew as pcb
 
 from ._router_board import _protected_digest, load_board, save_board
 from .mechanical import MM, point_mm
+from .profile_workflow import profile_passes
 from .project import check_project, copy_project, project_hashes, write_json
 from .seed_open import (Obstacles, Rules, _install, _items, _mechanical, _opens, _passing_critical, _passing_routing_quality,
                         _save_candidate)
@@ -373,6 +374,7 @@ def _batch_findings(before, after, native, rows, physical, mechanical_ok):
     return {
         "new_native_violations": _new_findings(after["violations"], before["plane_warnings"]),
         "native_parity": native["parity"],
+        "failed_fab_profile": not profile_passes(native),
         "open_count_regressions": {net: [opens_before[net], opens_after[net]]
                                    for net in sorted(opens_after) if opens_after[net] > opens_before[net]},
         "outside_plan_open_changes": {net: [opens_before[net], opens_after[net]]
@@ -417,7 +419,8 @@ def route_frames(source, out, *, plan, brief, kicad_cli, timeout, drc_timeout, e
     state = _snapshot(board, baseline)
     original_groups = state["groups"]
     report["inherited_plane_warnings"] = state["plane_warnings"]
-    native_ok = baseline["violations"] == len(state["plane_warnings"]) and not baseline["parity"] and mechanical_ok
+    native_ok = (baseline["violations"] == len(state["plane_warnings"]) and not baseline["parity"]
+                 and mechanical_ok and profile_passes(baseline))
     if native_ok:
         deadline = time.monotonic() + timeout
         pending = [(0, len(rows))]
@@ -503,7 +506,7 @@ def route_frames(source, out, *, plan, brief, kicad_cli, timeout, drc_timeout, e
             row.pop("reason", None)
             row["status"] = "already_connected" if _connections(original_groups, [row])[0] else "connected_by_plan"
     complete = all(row["status"] in ("routed", "already_connected", "connected_by_plan") for row in rows)
-    if accepted["verification"]["violations"] or (
+    if not profile_passes(accepted["verification"]) or accepted["verification"]["violations"] or (
         accepted["verification"].get("routing_quality", {}).get("status") == "incomplete"
     ):
         complete = False

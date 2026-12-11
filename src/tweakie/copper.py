@@ -3,6 +3,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from .profile_workflow import profile_passes
 from .project import check_project, copy_project, project_hashes, write_json
 from .verification import verify
 
@@ -78,7 +79,7 @@ def ripup(source, out, *, nets, uuids, brief, kicad_cli, timeout):
         receipt = {"removed_copper": removed, "retained_copper_uuids": retained}
         write_json(out / "ripup.json", {**summary, **receipt})
         native = verify(published, kicad_cli=kicad_cli, output_dir=out / "check", timeout=timeout)
-        legal = not (native["violations"] or native["parity"]) and (
+        legal = profile_passes(native) and not (native["violations"] or native["parity"]) and (
             mechanical is None or (mechanical["passes_geometry"] and mechanical["passes_required_coverage"]))
         summary.update(status="complete" if legal and not native["unconnected"] else "incomplete",
                        ready_to_route=bool(legal and native["unconnected"]), verification=native)

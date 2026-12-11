@@ -12,6 +12,7 @@ _SHEET_PATH = re.compile(r'\(property\s+"Sheet\s*file"\s+"((?:[^"\\]|\\.)*)"', r
 _MODEL_PATH = re.compile(r'\(model\s+("(?:[^"\\]|\\.)*"|[^\s()"]+)')
 _SEXPR_TOKEN = re.compile(r'\s+|[#;][^\r\n]*|[()]|"(?:[^"\\]|\\.)*"|[^\s()"]+')
 _PROJECT_PREFIXES = ("${KIPRJMOD}/", "$(KIPRJMOD)/")
+FAB_PROFILE_SUFFIX = ".tweakie-fab.json"
 
 
 def _unescape(value):
@@ -134,6 +135,11 @@ def _project_layout(source, *, include_models=False):
     rules = source.with_suffix(".kicad_dru")
     if rules.is_file():
         files.add(rules.relative_to(root))
+    binding = source.with_suffix(FAB_PROFILE_SUFFIX)
+    if binding.is_symlink() or (binding.exists() and not binding.is_file()):
+        raise ValueError(f"Fabrication profile binding must be a regular project file: {binding}")
+    if binding.is_file():
+        files.add(binding.relative_to(root))
     for basename in ("fp-lib-table", "sym-lib-table"):
         table = root / basename
         if not table.is_file():
