@@ -129,3 +129,7 @@ When using the installed wheel, activate the KiCad Python environment, set `exam
 Tweakie checks the staged baseline and each candidate after fresh zone fills. If a batch fails, it splits the links in their declared order and checks smaller batches against the last accepted board within the routing time budget. Read `route-frames.json` for batch outcomes, exact copper UUIDs and the native pad witnesses for connectivity regressions. Use KiCad 10 when comparing pad groups through copper planes.
 
 Exit 0 means the saved output connects the requested pads. Check `remaining_opens` before treating it as a finished board. An inherited plane warning still makes the run incomplete. Exit 2 can return a checked partial board at the reported `board` path. Pass `--brief` to recheck the original mechanical and critical constraints and use `route` for the remaining joins.
+
+## Straighten generated tracks
+
+Use `tweakie straighten BOARD --plan PLAN --brief BRIEF --out NEW_DIR` to simplify named, unlocked track stretches selected from a generated-copper receipt. It keeps existing contact points and verifies the refilled copy. The [straightening guide](STRAIGHTEN.md) shows how to build a hash-bound plan from `route` or `route-frames` output and recover from blocked spans.

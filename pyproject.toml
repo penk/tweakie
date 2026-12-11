@@ -24,7 +24,7 @@ packages = ["tweakie"]
 package-dir = {"" = "src"}
 
 [tool.setuptools.package-data]
-tweakie = ["NativeRouter.java", "brief.schema.json", "eco.schema.json", "route-frames.schema.json"]
+tweakie = ["NativeRouter.java", "brief.schema.json", "eco.schema.json", "route-frames.schema.json", "straighten.schema.json"]
 
 [tool.setuptools.data-files]
 "share/tweakie/skills/tweakie" = ["skills/tweakie/SKILL.md"]
@@ -39,4 +39,4 @@ tweakie = ["NativeRouter.java", "brief.schema.json", "eco.schema.json", "route-f
 "share/tweakie/examples/repair/edited" = ["tests/fixtures/repair/edited/monitor.kicad_sch", "tests/fixtures/repair/edited/monitor.kicad_pro", "tests/fixtures/repair/edited/fp-lib-table"]
 "share/tweakie/examples/repair/edited/RepairFixture.pretty" = ["tests/fixtures/repair/edited/RepairFixture.pretty/*.kicad_mod"]
 "share/tweakie/examples/route-frames" = ["tests/fixtures/route-frames/monitor-sense.json"]
-"share/tweakie" = ["NOTICE.keyboard.md"]
+"share/tweakie" = ["NOTICE.keyboard.md", "STRAIGHTEN.md"]

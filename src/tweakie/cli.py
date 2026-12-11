@@ -43,7 +43,7 @@ def _parse_args(argv):
     parser = Parser(prog="tweakie", description=__doc__)
     commands = parser.add_subparsers(dest="operation", required=True)
     schema = commands.add_parser("schema", help="Print a Tweakie JSON Schema.")
-    schema.add_argument("--kind", choices=("placement", "eco", "route-frames"), default="placement")
+    schema.add_argument("--kind", choices=("placement", "eco", "route-frames", "straighten"), default="placement")
     commands.add_parser("keyboard", help="Generate projects with the optional keyboard adapter.")
     populate = commands.add_parser("populate", help="Build a fresh board from a KiCad schematic.")
     populate.add_argument("board", metavar="SCHEMATIC", type=Path)
@@ -93,6 +93,16 @@ def _parse_args(argv):
     frames.add_argument("--max-span-mm", type=_number_between(.1, 100), default=30)
     frames.add_argument("--edge-clearance-mm", type=_number_between(0, 5), default=0,
                         help="Optional copper-edge clearance floor above the project's native minimum.")
+    straight = commands.add_parser("straighten", help="Straighten explicit generated track stretches on a copy.")
+    straight.add_argument("board", metavar="BOARD", type=Path)
+    straight.add_argument("--plan", required=True, type=Path, help="Track UUIDs, provenance, and frame limits JSON.")
+    straight.add_argument("--brief", type=Path, help="Original PCB constraints to recheck.")
+    straight.add_argument("--out", required=True, type=Path, help="New run directory.")
+    straight.add_argument("--kicad-cli", default=os.environ.get("KICAD_CLI"))
+    straight.add_argument("--drc-timeout", type=_positive_int, default=30)
+    straight.add_argument("--timeout", type=_positive_int, default=60, help="Candidate search and check budget in seconds.")
+    straight.add_argument("--edge-clearance-mm", type=_number_between(0, 5), default=0,
+                          help="Optional copper-edge clearance floor above the project's native minimum.")
     fabrication = commands.add_parser("fabricate", help="Run the installed Fabrication Toolkit on a verified project.")
     fabrication.add_argument("board", metavar="BOARD", type=Path)
     fabrication.add_argument("--out", type=Path, required=True, help="New run directory.")
@@ -113,7 +123,7 @@ def _parse_args(argv):
     critical.add_argument("--kicad-cli", default=os.environ.get("KICAD_CLI"))
     critical.add_argument("--drc-timeout", type=_positive_int, default=30)
     for operation, description in (
-        ("inspect", "Inspect placement and mechanical coverage."),
+        ("inspect", "Inspect placement, footprint geometry or routed copper."),
         ("place", "Place footprints from an agent-supplied brief."),
         ("route", "Route a placed board and check each candidate."),
         ("solve", "Place, route, and verify in one run."),
@@ -130,7 +140,9 @@ def _parse_args(argv):
                                  help="KiCad CLI matching the Python bindings.")
             command.add_argument("--drc-timeout", type=_positive_int, default=30)
         else:
-            command.add_argument("--footprint", help="Inspect one footprint's embedded geometry and library.")
+            scope = command.add_mutually_exclusive_group()
+            scope.add_argument("--footprint", help="Inspect one footprint's embedded geometry and library.")
+            scope.add_argument("--copper-net", help="List track geometry and UUIDs on an exact native net.")
             command.add_argument("--kicad-cli", default=os.environ.get("KICAD_CLI"),
                                  help="KiCad CLI used to locate the installed footprint libraries.")
         if operation in {"route", "solve"}:
@@ -406,7 +418,7 @@ def _run(args, report):
     report.update(operation=args.operation, input_hashes=original, **{source_key: str(input_board)})
     if args.out:
         out = args.out.resolve()
-        if args.operation in {"eco", "ripup", "seed-open", "route-frames", "fabricate", "critical"}:
+        if args.operation in {"eco", "ripup", "seed-open", "route-frames", "straighten", "fabricate", "critical"}:
             from .eco import check_output_location
 
             sources = [input_board, args.edited_schematic] if args.operation == "eco" else [input_board]
@@ -448,6 +460,14 @@ def _run(args, report):
         result = route_frames(input_board, out, plan=plan, brief=brief, kicad_cli=args.kicad_cli,
                               timeout=args.timeout, drc_timeout=args.drc_timeout,
                               max_span=args.max_span_mm, edge_clearance=args.edge_clearance_mm)
+    elif args.operation == "straighten":
+        from .straighten import straighten
+
+        plan = _read_brief(args.plan, out / "plan.json", label="Straightening plan")
+        brief = _read_brief(args.brief, out / "brief.json")
+        result = straighten(input_board, out, plan=plan, brief=brief, kicad_cli=args.kicad_cli,
+                            timeout=args.timeout, drc_timeout=args.drc_timeout,
+                            edge_clearance=args.edge_clearance_mm)
     elif args.operation == "fabricate":
         from .assembly import read_assembly_bom
         from .fabrication import fabricate
@@ -495,7 +515,12 @@ def _run(args, report):
     else:
         brief = _read_brief(args.brief, out / "brief.json" if out else None)
         if args.operation == "inspect":
-            if args.footprint:
+            if args.copper_net is not None:
+                from .straighten import inspect_tracks
+
+                result = {"status": "complete", "board_sha256": original[input_board.name],
+                          "net": args.copper_net, "copper": inspect_tracks(_load_board(input_board), args.copper_net)}
+            elif args.footprint:
                 import pcbnew
 
                 from .footprint_inspection import inspect_footprint
@@ -608,7 +633,7 @@ def main():
         args = _parse_args(argv)
         if args.operation == "schema":
             name = {"placement": "brief.schema.json", "eco": "eco.schema.json",
-                    "route-frames": "route-frames.schema.json"}[args.kind]
+                    "route-frames": "route-frames.schema.json", "straighten": "straighten.schema.json"}[args.kind]
             schema = Path(__file__).with_name(name).read_text(encoding="utf-8")
             json.loads(schema)
             print(schema.rstrip())
