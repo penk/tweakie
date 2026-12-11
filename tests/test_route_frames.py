@@ -48,6 +48,13 @@ class RouteFrames(unittest.TestCase):
         self.assertEqual(set(by_net), {"/SENSE", "/GND"})
         for item in by_net.values():
             board.RemoveNative(item)
+        model = pcb.FP_3DMODEL()
+        model_path = Path("3d-models/nested/header.step")
+        model.m_Filename = "${KIPRJMOD}/" + model_path.as_posix()
+        board.FindFootprintByReference("J1").Add3DModel(model)
+        asset = self.board.parent / model_path
+        asset.parent.mkdir(parents=True)
+        asset.write_bytes(b"fixture 3D model")
         self.assertTrue(pcb.SaveBoard(str(self.board), board, True))
         frozen = project_hashes(self.board)
         old, poses = test_eco.snapshot(self.board)
@@ -59,6 +66,7 @@ class RouteFrames(unittest.TestCase):
         self.assertEqual(test_eco.measured(result), (0, 1, 0))
         self.assertEqual(result["verification"]["status"], "incomplete")
         self.assertEqual(result["link_counts"], {"routed": 1, "connected_by_plan": 1})
+        self.assertEqual((Path(result["board"]).parent / model_path).read_bytes(), asset.read_bytes())
         added, placed = test_eco.snapshot(result["board"])
         self.assertEqual({name: added[name] for name in old}, old)
         self.assertEqual(placed, poses)

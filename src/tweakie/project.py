@@ -9,7 +9,9 @@ from pathlib import Path
 
 
 _SHEET_PATH = re.compile(r'\(property\s+"Sheet\s*file"\s+"((?:[^"\\]|\\.)*)"', re.I)
+_MODEL_PATH = re.compile(r'\(model\s+("(?:[^"\\]|\\.)*"|[^\s()"]+)')
 _SEXPR_TOKEN = re.compile(r'\s+|[#;][^\r\n]*|[()]|"(?:[^"\\]|\\.)*"|[^\s()"]+')
+_PROJECT_PREFIXES = ("${KIPRJMOD}/", "$(KIPRJMOD)/")
 
 
 def _unescape(value):
@@ -82,7 +84,23 @@ def read_library_table(path):
     return rows
 
 
-def _project_layout(source):
+def _project_models(root, files):
+    models = set()
+    for member in sorted(files):
+        if member.suffix not in (".kicad_pcb", ".kicad_mod"):
+            continue
+        for value in _MODEL_PATH.findall((root / member).read_text(encoding="utf-8")):
+            uri = _unescape(value[1:-1]) if value.startswith('"') else value
+            if uri.startswith(_PROJECT_PREFIXES):
+                model = root / uri.split("/", 1)[1]
+                # Models support visualization. A missing optional model must
+                # not block staging a board for layout or verification.
+                if model.is_file():
+                    models.add(_project_relative(root, model))
+    return models
+
+
+def _project_layout(source, *, include_models=False):
     source = source.resolve(strict=True)
     if not source.is_file() or source.suffix not in (".kicad_pcb", ".kicad_sch"):
         raise ValueError(f"Expected a KiCad PCB or schematic file: {source}")
@@ -127,7 +145,7 @@ def _project_layout(source):
             uri = row.get("uri")
             if not isinstance(uri, str) or not uri:
                 raise ValueError(f"Missing KiCad library URI in {table}")
-            if uri.startswith(("${KIPRJMOD}/", "$(KIPRJMOD)/")):
+            if uri.startswith(_PROJECT_PREFIXES):
                 uri = uri.split("/", 1)[1]
             if Path(uri).is_absolute() or uri.startswith(("$", "~")) or "://" in uri:
                 continue
@@ -140,6 +158,8 @@ def _project_layout(source):
                              if child.is_file())
             else:
                 raise ValueError(f"Missing project-local KiCad library: {library}")
+    if include_models:
+        files.update(_project_models(root, files))
     return sorted(files), sorted(directories)
 
 
@@ -159,7 +179,9 @@ def copy_project(source, out, *, exist_ok=False):
     out = out.resolve()
     if out == source.parent:
         raise ValueError(f"Project output must differ from the input directory: {out}")
-    files, directories = _project_layout(source)
+    # Board edits can replace model references. Keep optional model discovery
+    # out of the protected project file set used for electrical verification.
+    files, directories = _project_layout(source, include_models=True)
     out.mkdir(parents=True, exist_ok=exist_ok)
     if any((out / relative).exists() for relative in files):
         raise ValueError(f"Project output overlaps existing project files: {out}")
