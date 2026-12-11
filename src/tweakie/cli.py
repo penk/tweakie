@@ -39,6 +39,29 @@ def _number_between(low, high):
     return parse
 
 
+def _positive_number(value):
+    number = float(value)
+    if not math.isfinite(number) or number <= 0:
+        raise argparse.ArgumentTypeError("must be a positive finite number")
+    return number
+
+
+def _copper_options(command):
+    spacing = command.add_mutually_exclusive_group()
+    spacing.add_argument("--min-spacing-mm", type=_positive_number,
+                         help="Order's physical copper spacing floor in mm (default 0.0889 mm).")
+    spacing.add_argument("--min-spacing-mil", type=_positive_number,
+                         help="Order's physical copper spacing floor in mil (default 3.5 mil).")
+
+
+def _spacing_mm(args):
+    from .gerber_spacing import DEFAULT_SPACING_MM
+
+    if args.min_spacing_mil is not None:
+        return args.min_spacing_mil * 0.0254
+    return DEFAULT_SPACING_MM if args.min_spacing_mm is None else args.min_spacing_mm
+
+
 def _parse_args(argv):
     parser = Parser(prog="tweakie", description=__doc__)
     commands = parser.add_subparsers(dest="operation", required=True)
@@ -116,6 +139,13 @@ def _parse_args(argv):
     fabrication.add_argument("--kicad-cli", default=os.environ.get("KICAD_CLI"))
     fabrication.add_argument("--drc-timeout", type=_positive_int, default=30)
     fabrication.add_argument("--timeout", type=_positive_int, default=60, help="Toolkit export timeout in seconds.")
+    _copper_options(fabrication)
+    copper = commands.add_parser("check-copper", help="Check the physical copper spacing in a Gerber ZIP.")
+    copper.add_argument("archive", metavar="ARCHIVE.zip", type=Path)
+    copper.add_argument("--out", type=Path, required=True, help="JSON report file.")
+    copper.add_argument("--copper-layers", type=_positive_int, metavar="COUNT",
+                        help="Expected stack size for artwork without Gerber X2 or a job manifest.")
+    _copper_options(copper)
     critical = commands.add_parser("critical", help="Measure specified copper paths, reference planes and protection.")
     critical.add_argument("board", metavar="BOARD", type=Path)
     critical.add_argument("--checks", type=Path, required=True, help="Named path and optional pair constraints JSON.")
@@ -486,7 +516,7 @@ def _run(args, report):
             scope = read_assembly_bom(requested, args.assembly_side)
         result = fabricate(input_board, brief, parts, out, kicad_cli=args.kicad_cli,
                            plugin_dir=args.plugin_dir, timeout=args.timeout, drc_timeout=args.drc_timeout,
-                           assembly_scope=scope)
+                           assembly_scope=scope, min_spacing_mm=_spacing_mm(args))
     elif args.operation == "critical":
         checks = _read_brief(args.checks, label="Critical checks")
         board = copy_project(input_board, out / "project")
@@ -638,6 +668,18 @@ def main():
             json.loads(schema)
             print(schema.rstrip())
             return 0
+        if args.operation == "check-copper":
+            from .gerber_spacing import check_copper_archive
+
+            archive, output = args.archive.resolve(), args.out.resolve()
+            if output == archive:
+                raise ValueError("Copper report cannot overwrite the Gerber archive")
+            audit = check_copper_archive(archive, min_spacing_mm=_spacing_mm(args),
+                                         expected_layers=args.copper_layers)
+            write_json(output, audit)
+            print(json.dumps({"status": audit["status"], "report": str(output),
+                              "archive_sha256": audit["archive_sha256"], "issues": audit["issues"]}))
+            return 0 if audit["status"] == "pass" else 2
         # Native Python bindings may write directly to fd 1.
         os.dup2(2, 1)
         _run(args, report)

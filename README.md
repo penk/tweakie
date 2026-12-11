@@ -34,6 +34,22 @@ On a system where `python3` can import KiCad’s `pcbnew`, run `python3 -m venv 
 ./tweakie verify tests/fixtures/repair/original/monitor.kicad_pcb --out runs/first-check
 ```
 
+### Fabrication copper spacing
+
+Install the fabrication geometry dependencies in the same virtual environment.
+
+```sh
+.venv-kicad/bin/python -m pip install '.[fabrication]'
+./tweakie fabricate board.kicad_pcb --min-spacing-mil 3.5 --out runs/fabrication
+./tweakie check-copper order.zip --min-spacing-mm 0.10 --out copper-spacing.json
+```
+
+The default spacing floor is 3.5 mil (0.0889 mm). Set `--min-spacing-mm` or `--min-spacing-mil` to the spacing required by the actual order, including layer count and copper weight. The floor is applied to every copper layer. For standalone checks of legacy Protel filenames without a Gerber job or X2 stack information, supply `--copper-layers` with the actual stack's layer count.
+
+`fabricate` checks the exact Gerber ZIP after native verification and before publishing `production`. The report records its SHA-256, layer coverage, geometry witnesses in Gerber coordinates and source attributes where available. It measures the visible gap after composing copper, independent of net names. Continuous joins and simple corner tapers do not create a spacing failure. A real open slot between connected copper can fail. The reported uncertainty band accounts for approximating curved edges. Incomplete layer coverage, unsupported Gerber constructs, a missing geometry backend or a measurement inside that band block publication. Standalone `check-copper` exits 0 for a pass and 2 for a failure or unverified check.
+
+The checker supports flat ZIPs of positive RS-274X copper with KiCad-style regions and common flash and stroke apertures. It checks copper spacing and exposed slots only. Fabrication rules for minimum copper width, acid traps, solder mask, drill clearances and process-wide DFM still need their own checks.
+
 Look for `status: complete` in `runs/first-check/run.json`, with zero rule violations, open connections and schematic parity findings. KiCad’s full DRC report is in `runs/first-check/check/drc.json`. Use a fresh output directory when you run it again.
 
 The fixture passes with KiCad 8.0.9 and 10.0.5 on macOS. Autorouting also needs a Java 21 JDK and Freerouting 2.1.0.

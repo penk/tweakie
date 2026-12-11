@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZipFile
 
+from .gerber_spacing import DEFAULT_SPACING_MM, check_copper_archive
 from .population import export_netlist, read_netlist
 from .project import check_project, copy_project, project_hashes, sha256, write_json
 from .verification import verify
@@ -164,7 +165,7 @@ def _artifact_inventory(staged, destination):
 
 
 def fabricate(board_path, brief, parts, out, *, kicad_cli, plugin_dir=None, timeout=60, drc_timeout=30,
-              assembly_scope=None):
+              assembly_scope=None, min_spacing_mm=DEFAULT_SPACING_MM):
     """Stage, verify, plot and reconcile the handoff without altering the input."""
     import pcbnew as pcb
 
@@ -229,17 +230,35 @@ def fabricate(board_path, brief, parts, out, *, kicad_cli, plugin_dir=None, time
             check_project(export_board, export_hashes, include_board=True)
             if any(sha256(file) != plugin_hashes[file.name] for file in plugin_files):
                 raise RuntimeError("An installed Toolkit file changed during export")
+            publish, ready = out / "production", work / "ready"
+            ready.mkdir()
+            release_archive = ready / "gerbers.zip"
+            shutil.copyfile(archive, release_archive)
+            spacing = check_copper_archive(release_archive, min_spacing_mm=min_spacing_mm,
+                                           expected_layers=board.GetCopperLayerCount())
+            spacing_path = out / "copper-spacing.json"
+            write_json(spacing_path, spacing)
+            summary["copper_spacing"] = {"status": spacing["status"], "report": str(spacing_path),
+                                         "archive_sha256": spacing["archive_sha256"]}
+            evidence = {
+                "source_project_hashes": original, "before_overlay_sha256": before_overlay,
+                "export_board_sha256": export_hashes[export_board.name],
+                "schematic_netlist": {"path": str(netlist), "sha256": sha256(netlist)},
+                "archive": {"plugin_filename": archive.name, **archive_report},
+                "toolkit": {"path": str(plugin), "hashes": plugin_hashes, **tool},
+            }
+            if spacing["status"] != "pass":
+                summary["detail"] = "Copper spacing did not pass. See copper-spacing.json for layer findings."
+                write_json(report_path, {**summary, **evidence})
+                return summary
             scoped_bom = work / "assembly-bom.csv" if assembly_scope is not None else None
             assembly = verify_assembly(prepared, production / "bom.csv", production / "positions.csv",
                                        scoped_bom_path=scoped_bom)
             assembly_ok = assembly["status"] == "complete"
-            publish, ready = out / "production", work / "ready"
             diagnostics = out / "assembly-diagnostics"
             assembly_stage = ready if assembly_ok else work / "diagnostics"
-            ready.mkdir()
             if not assembly_ok:
                 assembly_stage.mkdir()
-            shutil.copyfile(archive, ready / "gerbers.zip")
             if (production / "netlist.ipc").is_file():
                 shutil.copyfile(production / "netlist.ipc", ready / "netlist.ipc")
             for name in _ASSEMBLY_OUTPUTS:
@@ -252,6 +271,8 @@ def fabricate(board_path, brief, parts, out, *, kicad_cli, plugin_dir=None, time
                 if path.is_file():
                     shutil.copyfile(path, assembly_stage / name)
             artifacts = _artifact_inventory(ready, publish)
+            if artifacts["gerbers.zip"]["sha256"] != spacing["archive_sha256"]:
+                raise RuntimeError("Production Gerber ZIP changed after the copper spacing check")
             summary.update(status="complete" if assembly_ok else "incomplete", fabrication_ready=True,
                            assembly_ready=assembly_ok, artifacts=artifacts, assembly=str(out / "assembly.json"))
             if not assembly_ok:
@@ -262,11 +283,7 @@ def fabricate(board_path, brief, parts, out, *, kicad_cli, plugin_dir=None, time
                 summary["diagnostic_artifacts"] = _artifact_inventory(assembly_stage, diagnostics)
             write_json(out / "assembly.json", {"prepared": prepared, "reconciliation": assembly})
             write_json(report_path, {
-                **summary, "source_project_hashes": original, "before_overlay_sha256": before_overlay,
-                "export_board_sha256": export_hashes[export_board.name],
-                "schematic_netlist": {"path": str(netlist), "sha256": sha256(netlist)},
-                "archive": {"plugin_filename": archive.name, **archive_report},
-                "toolkit": {"path": str(plugin), "hashes": plugin_hashes, **tool},
+                **summary, **evidence,
                 "procurement": "Local part assignments and file reconciliation only. Catalog availability and assembly acceptance are unverified.",
             })
             if not assembly_ok:
