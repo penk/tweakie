@@ -10,7 +10,7 @@ import pcbnew as pcb
 import test_eco
 import test_repair_workflow
 from tweakie.project import copy_project, project_hashes
-from tweakie.route_frames import _axis_error
+from tweakie.route_frames import _axis_error, _group_changes, _new_findings
 
 
 EXAMPLE_PLAN = Path(__file__).parent / "fixtures" / "route-frames" / "monitor-sense.json"
@@ -97,6 +97,104 @@ class RouteFrames(unittest.TestCase):
         self.assertEqual(result["findings"]["code"], "ambiguous_pad")
         self.assertEqual(len(result["findings"]["pad_centers_mm"]), 2)
         self.assertIn("plated_through_hole", result["findings"]["action"])
+
+    def plane_fixture(self, *, filled, island=False):
+        if int(pcb.Version().split(".", 1)[0]) < 10:
+            self.skipTest("Exact native pad group membership with a filled zone requires KiCad 10")
+        target = copy_project(self.board, self.work / ("filled" if filled else "unfilled"))
+        board = pcb.LoadBoard(str(target))
+        for item in list(board.GetTracks()):
+            board.RemoveNative(item)
+        pads = {}
+        for ref, x, y, angle in (("J1", 30, 20, -90), ("J2", 30, 38, 90), ("J3", 40, 20, 90)):
+            part = board.FindFootprintByReference(ref)
+            part.SetOrientationDegrees(angle)
+            part.SetPosition(pcb.VECTOR2I_MM(x, y))
+            pads[ref] = part.FindPadByNumber("2").m_Uuid.AsString()
+
+        def zone(points, retain_island=False):
+            plane = pcb.ZONE(board)
+            plane.SetLayer(pcb.B_Cu)
+            plane.SetZoneName("Fixture island" if retain_island else "Fixture ground")
+            plane.SetPadConnection(pcb.ZONE_CONNECTION_FULL)
+            if retain_island:
+                plane.SetIslandRemovalMode(pcb.ISLAND_REMOVAL_MODE_NEVER)
+            outline = plane.Outline()
+            outline.NewOutline()
+            for x, y in points:
+                outline.Append(pcb.FromMM(x), pcb.FromMM(y))
+            board.Add(plane)
+            plane.SetNet(board.FindNet("/GND"))
+
+        # Two grounded lobes joined by a narrow passage. A vertical B.Cu
+        # J1.1–J2.1 trace fits all obstacles but splits the passage on refill.
+        zone(((25.5, 18), (29, 18), (29, 28.6), (31.5, 28.6), (31.5, 28),
+              (35, 28), (35, 40), (31.5, 40), (31.5, 29.4), (29, 29.4), (29, 30), (25.5, 30)))
+        if island:
+            zone(((49, 24), (53, 24), (53, 28), (49, 28)), retain_island=True)
+        if filled:
+            self.assertTrue(board.BuildConnectivity())
+            self.assertTrue(pcb.ZONE_FILLER(board).Fill(board.Zones()))
+        self.assertTrue(pcb.SaveBoard(str(target), board, True))
+        return target, pads
+
+    def plane_plan(self, *ends):
+        plan = {"links": [{"start": {"reference": "J1", "pad": "1"},
+                          "end": {"reference": end, "pad": "1"},
+                          "layer": "B.Cu", "frames": [{"angle_deg": 0}]} for end in ends]}
+        path = self.work / "plane-links.json"
+        path.write_text(json.dumps(plan))
+        return path
+
+    def test_refill_and_split_preserve_unrelated_plane_connections(self):
+        plan = self.plane_plan("J3", "J2")
+        for filled in (False, True):
+            with self.subTest(filled=filled):
+                source, pads = self.plane_fixture(filled=filled)
+                frozen = project_hashes(source)
+                result = self.run_plan(2, plan, f"plane-{filled}", board=source)
+                self.assertEqual(result["link_counts"], {"routed": 1, "rejected": 1})
+                readback = json.loads(Path(result["frame_routes"]).read_text())
+                self.assertEqual([batch["status"] for batch in readback["batches"]],
+                                 ["split", "admitted", "rejected"])
+                self.assertEqual(readback["baseline"]["unconnected"], 3)
+                self.assertEqual(result["remaining_opens"], 2)
+                unsafe = readback["batches"][2]
+                self.assertEqual(unsafe["findings"]["outside_plan_open_changes"], {"/GND": [1, 2]})
+                lost, = unsafe["findings"]["lost_pad_connections"]
+                self.assertEqual(lost["net"], "/GND")
+                self.assertEqual(set(lost["pad_uuids"]), {pads["J1"], pads["J2"]})
+                self.assertEqual({(pad["reference"], pad["pad"]) for pad in lost["pads"]},
+                                 {("J1", "2"), ("J2", "2")})
+                board = pcb.LoadBoard(result["board"])
+                saved, = list(board.GetTracks())
+                self.assertEqual(saved.GetStart().y, saved.GetEnd().y)
+                self.assertEqual(project_hashes(source), frozen)
+                rerun = self.run_plan(2, plan, f"plane-rerun-{filled}", board=result["board"])
+                self.assertEqual(rerun["link_counts"], {"already_connected": 1, "rejected": 1})
+                self.assertEqual(project_hashes(Path(rerun["board"])), project_hashes(Path(result["board"])))
+
+    def test_an_existing_plane_warning_remains_visible_on_checked_partial_route(self):
+        source, _ = self.plane_fixture(filled=False, island=True)
+        result = self.run_plan(2, self.plane_plan("J3"), "island", board=source)
+        self.assertEqual(result["link_counts"], {"routed": 1})
+        self.assertEqual(result["verification"]["violations"], 1)
+        report = json.loads(Path(result["frame_routes"]).read_text())
+        inherited, = report["inherited_plane_warnings"]
+        self.assertEqual(inherited["type"], "isolated_copper")
+        self.assertEqual(report["batches"][0]["findings"]["new_native_violations"], [])
+
+    def test_equal_counts_can_hide_a_split_and_join_on_the_same_net(self):
+        before = {"GND": {"A": "A", "B": "A", "C": "C", "D": "D"}}
+        after = {"GND": {"A": "A", "B": "B", "C": "C", "D": "C"}}
+        self.assertEqual(list(_group_changes(before, after)), [{"net": "GND", "pad_uuids": ["A", "B"]}])
+        self.assertEqual(list(_group_changes(after, before)), [{"net": "GND", "pad_uuids": ["C", "D"]}])
+
+    def test_inheritance_requires_an_exact_warning_at_the_same_position(self):
+        prior = {"type": "isolated_copper", "severity": "warning",
+                 "items": [{"uuid": "zone", "pos": {"x": 1, "y": 2}}]}
+        shifted = {**prior, "items": [{"uuid": "zone", "pos": {"x": 1, "y": 3}}]}
+        self.assertEqual(_new_findings([prior, shifted, prior], [prior]), [shifted, prior])
 
 
 if __name__ == "__main__":

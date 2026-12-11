@@ -1,8 +1,10 @@
 """Install explicitly ordered, single-layer pad links along selected local axes."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 import itertools
+import json
 import math
+from pathlib import Path
 import time
 
 import pcbnew as pcb
@@ -203,17 +205,20 @@ def _find_path(obstacles, start, end, angles, layer, net, dimensions, deadline):
 
 
 def _connected(board, a, b):
-    ending = b.m_Uuid.AsString()
+    return b.m_Uuid.AsString() in _connected_ids(board, a)
+
+
+def _connected_ids(board, start):
     connectivity = board.GetConnectivity()
     try:
-        items = connectivity.GetConnectedItems(a)
+        items = connectivity.GetConnectedItems(start)
     except TypeError:
         # Older bindings do not expose the initializer_list required by GetConnectedItems.
-        return _connected_through_tracks(board, connectivity, a, ending)
-    return any(item.m_Uuid.AsString() == ending for item in items)
+        return _connected_through_tracks(board, connectivity, start)
+    return {start.m_Uuid.AsString(), *(item.m_Uuid.AsString() for item in items)}
 
 
-def _connected_through_tracks(board, connectivity, start, ending):
+def _connected_through_tracks(board, connectivity, start):
     net = start.GetNetCode()
     if any(not zone.GetIsRuleArea() and zone.GetNetCode() == net for zone in board.Zones()):
         raise ValueError(f"Native connectivity for {start.GetNetname()!r} with a copper zone requires KiCad 10.")
@@ -224,12 +229,10 @@ def _connected_through_tracks(board, connectivity, start, ending):
         identifier = item.m_Uuid.AsString()
         if identifier in seen or item.GetNetCode() != net:
             continue
-        if identifier == ending:
-            return True
         seen.add(identifier)
         pending.extend(connectivity.GetConnectedPads(item))
         pending.extend(connectivity.GetConnectedTracks(item))
-    return False
+    return seen
 
 
 def _rebuild(board):
@@ -237,9 +240,152 @@ def _rebuild(board):
         raise RuntimeError("KiCad could not rebuild native connectivity")
 
 
-def _read_connections(board, requests):
+def _pad_groups(board):
+    """Map named-net pads to their exact native, transitively connected groups."""
     _rebuild(board)
-    return [_connected(board, start, end) for _, start, end, *_ in requests]
+    pads = defaultdict(dict)
+    for footprint in board.GetFootprints():
+        for pad in footprint.Pads():
+            net = pad.GetNetname()
+            if net and pad.GetAttribute() != pcb.PAD_ATTRIB_NPTH:
+                pads[net][pad.m_Uuid.AsString()] = pad
+    groups = {}
+    for net, members in pads.items():
+        remaining = set(members)
+        by_pad = {}
+        while remaining:
+            first = min(remaining)
+            group = members.keys() & _connected_ids(board, members[first])
+            if not group <= remaining:
+                raise RuntimeError(f"Inconsistent native pad connectivity on {net!r}")
+            by_pad.update(dict.fromkeys(group, first))
+            remaining.difference_update(group)
+        groups[net] = by_pad
+    return groups
+
+
+def _group_changes(before, after):
+    """Return pairs of pad UUIDs that were connected and are now separated."""
+    for net in sorted(before):
+        pieces = defaultdict(dict)
+        for identifier, original in sorted(before[net].items()):
+            pieces[original].setdefault(after[net][identifier], identifier)
+        for subdivisions in pieces.values():
+            first, *others = subdivisions.values()
+            for other in others:
+                yield {"net": net, "pad_uuids": [first, other]}
+
+
+def _connections(groups, rows):
+    return [
+        groups[row["net"]][row["native_pad_uuids"][0]] == groups[row["net"]][row["native_pad_uuids"][1]]
+        for row in rows
+    ]
+
+
+def _findings(verification):
+    report = json.loads(Path(verification["drc"]).read_text(encoding="utf-8"))
+    return report["violations"]
+
+
+def _inheritable(item, plane_uuids):
+    # An unconnected supply plane can have a pre-existing, precisely located
+    # isolated island while unrelated signal links are being staged.
+    return (item["type"] == "isolated_copper" and item["severity"] == "warning" and item["items"]
+            and all(witness.get("uuid") in plane_uuids and witness.get("pos") for witness in item["items"]))
+
+
+def _new_findings(violations, inherited):
+    def key(item):
+        return json.dumps(item, sort_keys=True)
+
+    allowed = Counter(key(item) for item in inherited)
+    result = []
+    for item in violations:
+        identity = key(item)
+        if allowed[identity]:
+            allowed[identity] -= 1
+        else:
+            result.append(item)
+    return result
+
+
+def _snapshot(board, verification):
+    violations = _findings(verification)
+    planes = {zone.m_Uuid.AsString() for zone in board.Zones()
+              if not zone.GetIsRuleArea() and zone.GetNetCode() > 0}
+    items = _items(board)
+    return {
+        "groups": _pad_groups(board),
+        "opens": Counter(net for net, _, _ in _opens(verification, items)),
+        "items": items,
+        "critical": _passing_critical(verification),
+        "quality": _passing_routing_quality(verification),
+        "violations": violations,
+        "plane_warnings": [item for item in violations if _inheritable(item, planes)],
+    }
+
+
+def _record_link(request):
+    row, start, end, net, _, angles = request
+    return {**row, "native_pad_uuids": [pad.m_Uuid.AsString() for pad in (start, end)],
+            "net": net, "frame_angles_deg": angles,
+            "pad_centers_mm": [point_mm(item.GetPosition()) for item in (start, end)]}
+
+
+def _propose(board, requests, original, obstacles, rules, deadline, max_span):
+    additions = set()
+    rows = []
+    for request in requests:
+        row = _record_link(request)
+        rows.append(row)
+        _, start, end, net, layer, angles = request
+        if _connected(board, start, end):
+            row["status"] = "already_connected" if _connections(original, [row])[0] else "connected_by_plan"
+            continue
+        ends = tuple(start.GetPosition()), tuple(end.GetPosition())
+        span = math.dist(*ends) / MM
+        if span > max_span:
+            row.update(status="blocked", reason="span_limit", direct_span_mm=span, max_span_mm=max_span)
+            continue
+        dimensions = rules.dimensions(net)
+        path = (None if time.monotonic() >= deadline else
+                _find_path(obstacles, *ends, angles, layer, net, dimensions, deadline))
+        if path is None:
+            row.update(status="blocked", reason="search_budget" if time.monotonic() >= deadline else "no_clear_path")
+            continue
+        ids = _install(board, obstacles, net, [(*point, layer) for point in path], dimensions)
+        additions.update(ids)
+        _rebuild(board)
+        row.update(status="proposed", copper_uuids=ids, path_mm=[[x / MM, y / MM] for x, y in path])
+    return rows, additions
+
+
+def _batch_findings(before, after, native, rows, physical, mechanical_ok):
+    nets = {row["net"] for row in rows if row["status"] == "proposed"}
+    opens_before, opens_after = before["opens"], after["opens"]
+    lost = list(_group_changes(before["groups"], after["groups"]))
+    joins = [item for item in _group_changes(after["groups"], before["groups"]) if item["net"] not in nets]
+    for finding in lost + joins:
+        pads = [after["items"][identifier] for identifier in finding["pad_uuids"]]
+        finding["pads"] = [{"reference": pad.GetParentFootprint().GetReference(), "pad": pad.GetNumber(),
+                            "center_mm": point_mm(pad.GetPosition())} for pad in pads]
+    return {
+        "new_native_violations": _new_findings(after["violations"], before["plane_warnings"]),
+        "native_parity": native["parity"],
+        "open_count_regressions": {net: [opens_before[net], opens_after[net]]
+                                   for net in sorted(opens_after) if opens_after[net] > opens_before[net]},
+        "outside_plan_open_changes": {net: [opens_before[net], opens_after[net]]
+                                      for net in sorted(opens_before.keys() | opens_after.keys())
+                                      if net not in nets and opens_before[net] != opens_after[net]},
+        "lost_pad_connections": lost,
+        "outside_plan_pad_joins": joins,
+        "failed_mechanical_check": not mechanical_ok,
+        "regressed_critical": sorted(before["critical"] - after["critical"]),
+        "regressed_routing_quality": sorted(before["quality"] - after["quality"]),
+        "disconnected_requested_pairs": [row["native_pad_uuids"] for row, connected in zip(rows, physical)
+                                         if row["status"] != "blocked" and not connected],
+    }
 
 
 def route_frames(source, out, *, plan, brief, kicad_cli, timeout, drc_timeout, edge_clearance, max_span):
@@ -248,100 +394,118 @@ def route_frames(source, out, *, plan, brief, kicad_cli, timeout, drc_timeout, e
     board = load_board(starting)
     if board.GetCopperLayerCount() != 2:
         raise ValueError("Local-frame routes require a two-layer PCB")
-    requests = _resolve(board, plan)
+    rows = [_record_link(request) for request in _resolve(board, plan)]
     critical = brief.get("critical") if brief is not None else None
     quality = brief.get("routing_quality") if brief is not None else None
+    companions = {name: sha for name, sha in original.items() if name != source.name}
+    protected = out / "protected.kicad_pcb"
+    save_board(protected, board)
+    digest = _protected_digest(protected)
+    protected.unlink()
+
+    # Evaluate the input and each trial on fresh, saved fills. The original
+    # project is read-only and fill is excluded from the protected digest.
+    if any(not zone.GetIsRuleArea() and zone.GetNetCode() > 0 for zone in board.Zones()):
+        board = _save_candidate(starting, board, digest, companions, ())
     mechanical_ok = _mechanical(board, brief, out / "mechanical-baseline.json")
-
-    def verify_stage(path, name):
-        return verify(path, kicad_cli=kicad_cli, output_dir=out / name,
-                      timeout=drc_timeout, critical_checks=critical, routing_quality=quality)
-
-    baseline = verify_stage(starting, "baseline")
-    rows = []
-    additions = set()
+    baseline = verify(starting, kicad_cli=kicad_cli, output_dir=out / "baseline", timeout=drc_timeout,
+                      critical_checks=critical, routing_quality=quality)
+    batches = []
     report = {"baseline": baseline, "links": rows, "preserved_copper": len(list(board.GetTracks())),
-              "axis_tolerance_deg": _ANGLE_TOLERANCE, "edge_clearance_mm": edge_clearance}
+              "batches": batches, "axis_tolerance_deg": _ANGLE_TOLERANCE, "edge_clearance_mm": edge_clearance}
     accepted = {"board": str(starting), "verification": baseline}
-    original_connections = _read_connections(board, requests)
-    accepted_connections = original_connections
-    native_ok = not baseline["violations"] and not baseline["parity"] and mechanical_ok
+    state = _snapshot(board, baseline)
+    original_groups = state["groups"]
+    report["inherited_plane_warnings"] = state["plane_warnings"]
+    native_ok = baseline["violations"] == len(state["plane_warnings"]) and not baseline["parity"] and mechanical_ok
     if native_ok:
-        old_counts = Counter(net for net, _, _ in _opens(baseline, _items(board)))
-        work = copy_project(starting, out / "trial")
-        candidate = load_board(work)
-        resolved = _resolve(candidate, plan)
-        protected = out / "protected.kicad_pcb"
-        save_board(protected, candidate)
-        digest = _protected_digest(protected)
-        protected.unlink()
-        rules = Rules(work, candidate)
-        obstacles = Obstacles(candidate, rules, pcb.FromMM(edge_clearance))
-        _rebuild(candidate)
         deadline = time.monotonic() + timeout
-        for (request, start, end, net, layer, angles), originally_connected in zip(resolved, original_connections):
-            ids = [pad.m_Uuid.AsString() for pad in (start, end)]
-            record = {**request, "native_pad_uuids": ids, "net": net, "frame_angles_deg": angles,
-                      "pad_centers_mm": [point_mm(item.GetPosition()) for item in (start, end)]}
-            rows.append(record)
-            if _connected(candidate, start, end):
-                record["status"] = "already_connected" if originally_connected else "connected_by_plan"
+        pending = [(0, len(rows))]
+        while pending:
+            first, stop = pending.pop()
+            if time.monotonic() >= deadline:
+                for row in rows[first:stop]:
+                    row.update(status="blocked", reason="search_budget")
                 continue
-            ends = tuple(start.GetPosition()), tuple(end.GetPosition())
-            span = math.dist(*ends) / MM
-            if span > max_span:
-                record.update(status="blocked", reason="span_limit", direct_span_mm=span, max_span_mm=max_span)
-                continue
-            dimensions = rules.dimensions(net)
-            path = _find_path(obstacles, *ends, angles, layer, net, dimensions, deadline)
-            if not path:
-                record.update(status="blocked", reason="search_budget" if time.monotonic() >= deadline else "no_clear_path")
-                continue
-            ids = _install(candidate, obstacles, net, [(*point, layer) for point in path], dimensions)
-            additions.update(ids)
+            input_path = Path(accepted["board"])
+            candidate = load_board(input_path)
+            resolved = _resolve(candidate, plan)[first:stop]
             _rebuild(candidate)
-            record.update(status="proposed", copper_uuids=ids, path_mm=[[x / MM, y / MM] for x, y in path])
-        if additions:
-            companions = {name: sha for name, sha in original.items() if name != source.name}
-            saved = _save_candidate(work, candidate, digest, companions, additions)
-            native = verify_stage(work, "check")
-            fresh_counts = Counter(net for net, _, _ in _opens(native, _items(saved)))
-            checked_nets = {row["net"] for row in rows if row["status"] == "proposed"}
-            monotonic = all(count <= old_counts[net] for net, count in fresh_counts.items())
-            unaffected = all(fresh_counts[net] == count for net, count in old_counts.items() if net not in checked_nets)
-            stable = _mechanical(saved, brief, out / "mechanical.json") and not (
-                _passing_critical(baseline) - _passing_critical(native)
-            )
-            quality_regressed = _passing_routing_quality(baseline) - _passing_routing_quality(native)
-            physical = _read_connections(saved, _resolve(saved, plan))
-            checked = all(connected for row, connected in zip(rows, physical) if row["status"] != "blocked")
-            report["candidate"] = {"board": str(work), "verification": native,
-                                   "opens_preserved_outside_plan": unaffected, "requested_connectivity": physical}
-            if quality is not None:
-                report["candidate"]["regressed_routing_quality"] = sorted(quality_regressed)
-            if (not native["violations"] and not native["parity"] and monotonic and unaffected and stable and checked
-                    and not quality_regressed):
-                accepted = {"board": str(work), "verification": native}
-                accepted_connections = physical
-                report["protected_geometry_sha256"] = digest
-                for row, is_connected in zip(rows, physical):
-                    if row["status"] == "proposed":
-                        row["status"] = "routed"
-                    elif row["status"] == "blocked" and is_connected:
-                        row.pop("reason")
-                        row["status"] = "connected_by_plan"
+            rules = Rules(input_path, candidate)
+            obstacles = Obstacles(candidate, rules, pcb.FromMM(edge_clearance))
+            proposed, additions = _propose(candidate, resolved, original_groups, obstacles, rules, deadline, max_span)
+            if not additions:
+                rows[first:stop] = proposed
+                continue
+            batch_id = len(batches) + 1
+            batch_dir = out / "batches" / f"{batch_id:03d}"
+            work = copy_project(input_path, batch_dir / "project")
+            retained = digest if input_path == starting else _protected_digest(input_path)
+            saved = _save_candidate(work, candidate, retained, companions, additions)
+            batch = {"id": batch_id, "link_range": [first, stop], "input_board": str(input_path),
+                     "board": str(work)}
+            batches.append(batch)
+            accepted_batch = False
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                try:
+                    native = verify(work, kicad_cli=kicad_cli, output_dir=batch_dir / "check",
+                                    timeout=min(drc_timeout, remaining), critical_checks=critical, routing_quality=quality)
+                except RuntimeError as error:
+                    if time.monotonic() < deadline or not any(
+                        text in str(error) for text in ("verification timed out", "No time left")
+                    ):
+                        raise
+                    batch["reason"] = "verification_budget"
+                else:
+                    newest = _snapshot(saved, native)
+                    physical = _connections(newest["groups"], proposed)
+                    mechanical = _mechanical(saved, brief, batch_dir / "mechanical.json")
+                    findings = _batch_findings(state, newest, native, proposed, physical, mechanical)
+                    batch.update(verification=native, findings=findings, requested_connectivity=physical,
+                                 opens_preserved_outside_plan=not findings["outside_plan_open_changes"],
+                                 regressed_routing_quality=findings["regressed_routing_quality"])
+                    accepted_batch = not any(findings.values())
             else:
-                for row in rows:
-                    if row["status"] in ("proposed", "connected_by_plan"):
-                        row.update(status="rejected", reason="native_admission")
+                batch["reason"] = "verification_budget"
+            report.setdefault("candidate", batch)
+            if accepted_batch:
+                accepted = {"board": str(work), "verification": native}
+                state = newest
+                batch["status"] = "admitted"
+                report["protected_geometry_sha256"] = digest
+                for row in proposed:
+                    if row["status"] == "proposed":
+                        row.update(status="routed", batch=batch_id)
+                rows[first:stop] = proposed
+            elif stop - first > 1 and time.monotonic() < deadline:
+                batch["status"] = "split"
+                middle = first + (stop - first) // 2
+                pending.extend(((middle, stop), (first, middle)))
+            else:
+                unverified = batch.get("reason") == "verification_budget"
+                batch["status"] = "unverified" if unverified else "rejected"
+                for row in proposed:
+                    if row["status"] == "proposed":
+                        row["attempted_copper_uuids"] = row.pop("copper_uuids")
+                    if (row["status"] in ("proposed", "connected_by_plan")
+                            and not _connections(state["groups"], [row])[0]):
+                        row.update(status="blocked" if unverified else "rejected",
+                                   reason=batch.get("reason", "native_admission"), batch=batch_id)
+                rows[first:stop] = proposed
     else:
-        for request, *_ in requests:
-            rows.append({**request, "status": "blocked", "reason": "baseline_admission"})
+        for row in rows:
+            row.update(status="blocked", reason="baseline_admission")
     check_project(source, original, include_board=True)
-    for row, is_connected in zip(rows, accepted_connections):
+    for row, is_connected in zip(rows, _connections(state["groups"], rows)):
         row["connected_on_output"] = is_connected
+        if native_ok and is_connected and row["status"] not in ("routed", "already_connected"):
+            row.pop("reason", None)
+            row["status"] = "already_connected" if _connections(original_groups, [row])[0] else "connected_by_plan"
     complete = all(row["status"] in ("routed", "already_connected", "connected_by_plan") for row in rows)
-    if accepted["verification"].get("routing_quality", {}).get("status") == "incomplete":
+    if accepted["verification"]["violations"] or (
+        accepted["verification"].get("routing_quality", {}).get("status") == "incomplete"
+    ):
         complete = False
     counts = dict(Counter(row["status"] for row in rows))
     receipt = out / "route-frames.json"
