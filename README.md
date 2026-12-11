@@ -71,6 +71,32 @@ Save the example as `monitor-quality.json` and run it against the bundled monito
 
 Read `check/routing-quality.json` in the run directory. A quality failure gives exit 2 even if KiCad reports no violations, opens or parity findings. The same brief gates `route`, `solve` and `fabricate`. `route-frames` may complete its requested links with other nets still open, but a declared quality failure keeps that operation incomplete. Local routing steps can return a checked partial board and retain limits that already passed.
 
+## Measure the shape of a named path
+
+Add a `shape` object to a named same-net pad-to-pad path. An empty object reports turns and straight legs with the defaults. Supply frames to also measure how much straight copper follows their axes or 45° diagonals.
+
+```json
+{
+  "paths": [{
+    "name": "Sensor signal",
+    "net": "/SENSE",
+    "start": ["J1", "1"],
+    "end": ["J2", "1"],
+    "shape": {
+      "angle_tolerance_deg": 2,
+      "short_counterturn_leg_mm": 1,
+      "frames": [{ "angle_deg": 0 }, { "reference": "J2" }]
+    }
+  }]
+}
+```
+
+Save this as `monitor-shape.json` to run `./tweakie critical tests/fixtures/repair/original/monitor.kicad_pcb --checks monitor-shape.json --out runs/monitor-shape`. To use `verify --brief`, put the same object under `critical` in the placement brief. Read each path’s `shape` result in `check/critical.json`. These measurements are report-only and leave the existing critical and native verification gates in effect.
+
+The report follows the shortest explicit saved trace-and-via centerline from pad-connected trace points, breaking length ties by via transitions. Equally ranked distinct centerlines leave the shape unmeasured. Consecutive same-direction tracks within the angular tolerance form one straight leg, including the first and last pad escapes. A turn is positive for left and negative for right when viewed from the front while following the declared start-to-end direction. Two opposite turns form a short counterturn when their intervening leg is shorter than the declared limit.
+
+Vias and arcs end a straight span. Vias contribute transitions, and arcs contribute curved length. Frame alignment divides the length of straight segments that match any supplied frame by all measured straight length on the named path. It counts each segment once and reports `null` for the percentage when no straight length is measurable.
+
 ## Route in local axes
 
 Use `route-frames` for links that should follow a rotated group of footprints. Each link names two same-net pads, a copper layer and one or two frames. A frame takes its angle from a footprint reference or an explicit KiCad angle. The search uses the frame's axes and 45° diagonals, without vias.
@@ -100,4 +126,6 @@ examples=tests/fixtures
 
 When using the installed wheel, activate the KiCad Python environment, set `examples="$VIRTUAL_ENV/share/tweakie/examples"`, and run `tweakie` in place of `./tweakie`. The monitor project and plan are both included. Run `tweakie schema --kind route-frames` to write your own plan. Use pad kind `paste` or `plated_through_hole` when a pad number identifies more than one copper land on the requested layer.
 
-Read `route-frames.json` for each link's result and the exact copper UUIDs. Exit 0 means the saved output connects the requested pads. Check `remaining_opens` before using that output as a finished board. Exit 2 means the run couldn't complete the plan. It can still return a checked partial board, so use the reported `board` path. Pass `--brief` to recheck the original mechanical and critical constraints, and use `route` for the remaining joins. Use KiCad 10 when a requested net has an assigned copper zone.
+Tweakie checks the staged baseline and each candidate after fresh zone fills. If a batch fails, it splits the links in their declared order and checks smaller batches against the last accepted board within the routing time budget. Read `route-frames.json` for batch outcomes, exact copper UUIDs and the native pad witnesses for connectivity regressions. Use KiCad 10 when comparing pad groups through copper planes.
+
+Exit 0 means the saved output connects the requested pads. Check `remaining_opens` before treating it as a finished board. An inherited plane warning still makes the run incomplete. Exit 2 can return a checked partial board at the reported `board` path. Pass `--brief` to recheck the original mechanical and critical constraints and use `route` for the remaining joins.

@@ -4,8 +4,10 @@ import heapq
 import math
 from collections import defaultdict
 
+from .path_shape import measure_path_shape, path_shape_ambiguous, path_shape_options, unmeasured_path_shape
 
-_PATH_KEYS = {"name", "net", "start", "end", "layers", "max_length_mm", "max_vias", "reference_plane"}
+
+_PATH_KEYS = {"name", "net", "start", "end", "layers", "max_length_mm", "max_vias", "reference_plane", "shape"}
 _PAIR_KEYS = {"name", "positive", "negative", "max_skew_mm"}
 _REFERENCE_KEYS = {"net", "layer", "sample_mm"}
 _MM = 1_000_000
@@ -200,14 +202,19 @@ def _measure(board, spec, footprints, by_net, pcb):
     measured = {"name": name, "net": net, "start": spec["start"], "end": spec["end"],
                 "pad_distance_mm": math.dist(tuple(start.GetPosition()), tuple(end.GetPosition())) / _MM}
     tracks = by_net[net]
+    shape = path_shape_options(spec["shape"], footprints) if "shape" in spec else None
+    reason = "No continuous track-and-via centerline was measured between these pads"
     try:
         graph = _track_graph(tracks, pcb, copper)
-        found = _shortest(graph, _pad_nodes(start, graph, pcb), _pad_nodes(end, graph, pcb))
+        sources, targets = [_pad_nodes(pad, graph, pcb) for pad in (start, end)]
+        found = _shortest(graph, sources, targets)
     except ValueError as exc:
-        return {**measured, "status": "unmeasured", "findings": [str(exc)]}
+        reason = str(exc)
+        found = None
     if found is None:
-        return {**measured, "status": "unmeasured",
-                "findings": ["No continuous track-and-via centerline was measured between these pads"]}
+        if shape is not None:
+            measured["shape"] = unmeasured_path_shape(shape, reason)
+        return {**measured, "status": "unmeasured", "findings": [reason]}
     length, edges = found
     checked_layers = {board.GetLayerName(node[2]) for first, last, _, _ in edges for node in (first, last)}
     via_ids = {uid for _, _, kind, uid in edges if kind == "via"}
@@ -226,6 +233,12 @@ def _measure(board, spec, footprints, by_net, pcb):
         if not projection["passed"]:
             findings.append("The measured path did not stay over the specified adjacent filled return plane")
         measured["reference_plane"] = projection
+    if shape is not None:
+        if path_shape_ambiguous(graph, sources, targets, length, edges, tracks):
+            measured["shape"] = unmeasured_path_shape(
+                shape, "Multiple saved centerlines tie on length and via steps between these pads")
+        else:
+            measured["shape"] = measure_path_shape(board, shape, edges, by_id)
     return {**measured, "status": "incomplete" if findings else "complete", "findings": findings,
             "planar_length_mm": length, "layers": sorted(checked_layers), "vias": len(via_ids),
             "track_widths_mm": sorted(widths), "track_uuids": sorted(identifiers)}
